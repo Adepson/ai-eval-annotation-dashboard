@@ -116,6 +116,58 @@ def test_tab_bar_wraps_instead_of_scrolling() -> None:
         assert f'"{label}"' in source, f"tab label missing: {label}"
 
 
+def test_scored_responses_cards_keep_every_field() -> None:
+    """The Data tab grid becomes labelled cards on a phone, with nothing dropped.
+
+    A canvas dataframe cannot wrap a cell, so at phone widths its eleven
+    columns sat outside the viewport. Under 640px the grid is hidden and the
+    same filtered rows are rendered as cards. This asserts every row and every
+    field survives that swap, so the responsive view is not a summary.
+    """
+    data = summary()
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(ROOT / "src" / "aqd" / "dashboard.py"), default_timeout=60)
+    app.run()
+    assert not app.exception, app.exception
+    rendered = "\n".join(block.value for block in app.markdown)
+    assert "aqd-scored-cards" in rendered, "scored responses have no card view"
+    assert rendered.count('<article class="aqd-scored-card">') == len(data["rows"])
+    for row in data["rows"]:
+        assert f"{row['item_id']} / {row['response_id']}" in rendered
+        assert row["model"] in rendered
+        assert row["grade"] in rendered
+    for label in (
+        "Task",
+        "Model",
+        "Accuracy",
+        "Relevance",
+        "Instruction following",
+        "Composite",
+        "Grade",
+        "Annotators (complete)",
+        "Provisional",
+    ):
+        assert f"<dt>{label}</dt>" in rendered, f"card field missing: {label}"
+    source = (ROOT / "src" / "aqd" / "dashboard.py").read_text(encoding="utf-8")
+    assert ".st-key-aqd-scored-grid { display: none; }" in source
+    assert "st.download_button" in source
+
+    # the task filter still decides which rows are rendered
+    task = sorted({row["task_type"] for row in data["rows"]})[0]
+    expected = sum(1 for row in data["rows"] if row["task_type"] == task)
+    app.multiselect[0].set_value([task]).run()
+    assert not app.exception, app.exception
+    filtered = "\n".join(block.value for block in app.markdown)
+    assert filtered.count('<article class="aqd-scored-card">') == expected
+    for row in data["rows"]:
+        title = f"{row['item_id']} / {row['response_id']}"
+        if row["task_type"] == task:
+            assert title in filtered
+        else:
+            assert title not in filtered
+
+
 if __name__ == "__main__":
     if not SUMMARY_PATH.exists():
         print(MISSING_SUMMARY)

@@ -342,7 +342,9 @@ def main() -> None:
             "Filter by task type", sorted(display["Task"].unique()), default=sorted(display["Task"].unique())
         )
         filtered = display[display["Task"].isin(task_filter)]
-        st.dataframe(filtered, hide_index=True, width="stretch", height=520)
+        with st.container(key="aqd-scored-grid"):
+            st.dataframe(filtered, hide_index=True, width="stretch", height=520)
+        st.markdown(scored_responses_cards_html(filtered), unsafe_allow_html=True)
         st.caption(
             "Annotators (complete) counts annotators who scored all three dimensions on that "
             "response. The dimension averages use every valid score, so a response can have a "
@@ -429,6 +431,56 @@ table.aqd-rubric col.aqd-col-question { width: 57%; }
   table.aqd-rubric td.aqd-weight::before { content: "weight "; }
   table.aqd-rubric td.aqd-question { font-size: 0.85rem; }
 }
+/* The scored-responses grid on the Data tab is a canvas dataframe: it cannot
+   wrap a cell, so on a phone its eleven columns sit outside the viewport and
+   the grid needs a sideways swipe. Above 640px the grid is untouched. Under
+   640px it is hidden and the same rows are rendered as labelled cards, so
+   every field of every row is readable without any horizontal scrolling.
+   No data is dropped: the cards are built from the same filtered frame the
+   dataframe and the CSV download use. */
+.aqd-scored-cards { display: none; }
+@media (max-width: 640px) {
+  .st-key-aqd-scored-grid { display: none; }
+  .aqd-scored-cards { display: block; }
+  .aqd-scored-card {
+    box-sizing: border-box;
+    border: 1px solid rgba(49, 51, 63, 0.2);
+    border-radius: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    margin: 0 0 0.6rem;
+  }
+  .aqd-scored-card:last-child { margin-bottom: 0; }
+  .aqd-scored-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.35rem;
+    margin-bottom: 0.45rem;
+  }
+  .aqd-scored-title { font-weight: 600; }
+  .aqd-scored-model { font-size: 0.8rem; opacity: 0.75; }
+  .aqd-scored-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.3rem 0.6rem;
+    margin: 0;
+  }
+  .aqd-scored-fields > div { min-width: 0; }
+  .aqd-scored-fields dt {
+    font-size: 0.72rem;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    opacity: 0.6;
+    margin: 0;
+  }
+  .aqd-scored-fields dd {
+    margin: 0;
+    font-size: 0.9rem;
+    overflow-wrap: break-word;
+  }
+  .aqd-scored-fields > div.aqd-wide { grid-column: 1 / -1; }
+}
 </style>
 """
 
@@ -466,6 +518,60 @@ def rubric_weights_html() -> str:
         + "</tr></thead><tbody>"
         + rows
         + "</tbody></table></div>"
+    )
+
+
+SCORED_CARD_FIELDS = (
+    ("Task", "Task"),
+    ("Model", "Model"),
+    ("Accuracy", "Accuracy"),
+    ("Relevance", "Relevance"),
+    ("Instruction following", "Instruction following"),
+    ("Composite", "Composite"),
+    ("Grade", "Grade"),
+    ("Annotators (complete)", "Annotators (complete)"),
+    ("Provisional", "Provisional"),
+)
+
+
+def scored_value_text(value: object) -> str:
+    """One cell as text, close to how the dataframe showed it."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, float):
+        return f"{value:.1f}" if value.is_integer() else f"{value:.2f}"
+    return str(value)
+
+
+def scored_responses_cards_html(display: pd.DataFrame) -> str:
+    """The scored-responses rows as labelled cards, shown only under 640px.
+
+    The grid itself stays for wide screens, where all eleven columns fit. A
+    canvas dataframe cannot wrap a cell, so on a phone the rightmost columns
+    sat outside the viewport; these cards carry every field of every row from
+    the same filtered frame the grid and the CSV download use, so nothing is
+    hidden and the filter and download keep working unchanged.
+    """
+    cards = []
+    for record in display.to_dict("records"):
+        fields = "".join(
+            f"<div><dt>{escape(label)}</dt><dd>{escape(scored_value_text(record[column]))}</dd></div>"
+            for column, label in SCORED_CARD_FIELDS
+        )
+        title = f"{record['Item']} / {record['Response']}"
+        cards.append(
+            '<article class="aqd-scored-card">'
+            '<div class="aqd-scored-head">'
+            f'<span class="aqd-scored-title">{escape(str(title))}</span>'
+            f'<span class="aqd-scored-model">{escape(str(record["Model"]))}</span>'
+            "</div>"
+            f'<dl class="aqd-scored-fields">{fields}</dl>'
+            "</article>"
+        )
+    return (
+        '<div class="aqd-scored-cards" role="list" aria-label="Scored responses as cards">'
+        + "".join(cards)
+        + "</div>"
     )
 
 
