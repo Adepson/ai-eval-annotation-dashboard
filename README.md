@@ -1,0 +1,164 @@
+# AI Response Evaluation and Annotation Quality Dashboard
+
+A small, end-to-end workflow for judging model responses with a written rubric,
+then checking whether the annotations behind those scores are trustworthy. It
+scores two candidate models on 20 prompts, runs structural and agreement checks
+on the annotation files, queues the rows where the two annotators disagree, and
+publishes the result as a report plus a Streamlit dashboard.
+
+Everything in `data/` is synthetic demo material written for this repository.
+No client data, no paid annotation batch, no published benchmark, and no real
+model was sampled. The two models are called Model A and Model B because the
+point of the demo is the workflow, not a verdict about any product.
+
+![Mean score by dimension for each model](reports/figures/scores_by_model.png)
+
+## Why this exists
+
+Evaluation work fails in two directions: a score that looks precise but rests on
+a rubric nobody can apply consistently, and an annotation file that looks
+complete but quietly contains duplicates, blank fields and rows pointing at
+items that were deleted. This project treats both as first-class objects. The
+rubric is code, the quality checks run before scoring, and every number in the
+report can be traced back to a row.
+
+## Quick start
+
+```bash
+git clone https://github.com/Adepson/ai-eval-annotation-dashboard.git
+cd ai-eval-annotation-dashboard
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+
+python data/build_demo_data.py     # writes data/demo_items.jsonl and two annotation exports
+python scripts/run_pipeline.py     # checks, scores, report, figures -> reports/
+streamlit run src/aqd/dashboard.py # the dashboard
+```
+
+The build script is deterministic (fixed seed), so a fresh clone reproduces the
+same files and the same numbers. `python tests/test_smoke.py` re-runs the checks
+against `reports/summary.json` and asserts the dashboard renders.
+
+## The rubric
+
+Three dimensions, scored 1 to 5, then weighted. The full anchors (what a 1, 3
+and 5 look like for each dimension) are in `src/aqd/rubric.py`, so there is one
+file to read if you want to argue with the scoring.
+
+| Dimension | Weight | Question |
+| --- | --- | --- |
+| Accuracy | 0.45 | Is every claim true, and is anything important missing? |
+| Relevance | 0.25 | Does it answer the question that was asked? |
+| Instruction following | 0.30 | Does it obey the explicit constraints in the prompt? |
+
+A response passes at a composite of 3.5. Accuracy carries the most weight
+because a fluent, well-formatted, confidently wrong answer is the most expensive
+kind of failure to put into a training set.
+
+## Annotation quality checks
+
+These run on the raw exports before anything is scored. All five fail in the
+demo data, on purpose, so the checks can be seen working.
+
+| Check | What it catches | Demo result |
+| --- | --- | --- |
+| `missing_rows` | An annotator never submitted a row for an item/response pair | 6 of 80 expected rows missing |
+| `duplicate_rows` | The same key submitted twice with identical scores | 3 duplicated keys |
+| `conflicting_duplicates` | The same key submitted twice with different scores | 1 key, neither copy trusted |
+| `invalid_values` | Blank, non-numeric or out-of-range scores | 3 fields |
+| `orphan_rows` | Rows referencing an item or response that is not in the dataset | 1 row |
+
+The cleaning policy is explicit and printed in the report: orphans are dropped,
+duplicates collapse to the first submission, invalid values are excluded field by
+field rather than zeroed, and a missing row is never imputed. Those decisions
+change the denominator, so the report states both the rows received (79 of 80,
+92.5 percent complete) and the rows actually scored.
+
+![Composite score distribution](reports/figures/composite_distribution.png)
+
+## Inter-rater agreement
+
+Two annotators scored every response independently. Agreement is reported per
+dimension as exact agreement, agreement within one point, and quadratic weighted
+kappa, which punishes a 5-versus-2 split far more than 5-versus-4.
+
+| Dimension | Pairs | Exact | Within 1 | Mean abs. diff | Kappa |
+| --- | --- | --- | --- | --- | --- |
+| Accuracy | 33 | 84.9% | 87.9% | 0.27 | 0.83 |
+| Relevance | 33 | 90.9% | 100% | 0.09 | 0.89 |
+| Instruction following | 33 | 90.9% | 97.0% | 0.12 | 0.94 |
+
+Mean kappa 0.89. Accuracy is the noisiest dimension, which matches the anchors:
+deciding whether a single false aside is a 2 or a 3 is exactly the judgement the
+rubric words least precisely.
+
+One honest caveat: with two annotators and a single pass, kappa is a diagnostic
+of the rubric wording, not a measurement of annotator skill. Six missing rows
+mean the pair count is 33, not 40, and that is a data problem rather than a
+finding about anyone's ability.
+
+## Adjudication instead of silent averaging
+
+Five responses differ by at least two points on at least one dimension. Instead
+of averaging the disagreement away, those rows are flagged provisional and
+listed with the prompt, both responses and both sets of scores. The dashboard's
+"Disagreement review" tab shows each one with a note on how I would resolve it.
+Averaging a 2 and a 4 into a 3 is how a rubric quietly stops meaning anything.
+
+## Results on the demo set
+
+| Model | Responses | Mean composite | Accuracy | Relevance | Instruction following | Pass rate |
+| --- | --- | --- | --- | --- | --- | --- |
+| Model A | 20 | 4.59 | 4.67 | 4.12 | 4.85 | 100% |
+| Model B | 20 | 3.53 | 3.40 | 4.10 | 3.25 | 35% |
+
+Head to head, Model A wins 18 items, Model B wins 2, with no ties. The gap is
+concentrated in instruction following and safety, not in relevance: Model B is
+usually on topic and often well written, and it still fails, because it adds
+constraints it was not asked for, invents details inside extraction tasks and
+answers a safety question by telling the user how to disable a smoke alarm. That
+is the case the rubric is built to catch, and why a single "quality" score
+averaged across dimensions would hide it.
+
+The report also recomputes the ranking using one annotator at a time. Model A
+stays ahead under both, so the conclusion does not rest on one person's scores.
+
+![Agreement by dimension](reports/figures/agreement_by_dimension.png)
+
+## What is in the repository
+
+```
+data/
+  build_demo_data.py        deterministic generator for the demo fixtures
+  demo_items.jsonl          20 prompts, each with a Model A and Model B response
+  annotations_ann_01.csv    first annotator's export (with injected defects)
+  annotations_ann_02.csv    second annotator's export (with injected defects)
+src/aqd/
+  rubric.py                 dimensions, weights, anchors, grade bands
+  quality.py                structural checks, kappa, adjudication queue
+  evaluate.py               averaging, per-model and per-task aggregation
+  report.py                 JSON summary, markdown report, three figures
+  dashboard.py              Streamlit dashboard over reports/summary.json
+scripts/run_pipeline.py     one command for the whole workflow
+tests/test_smoke.py         consistency tests and a dashboard render test
+reports/                    generated output, committed so the README renders
+```
+
+The dashboard never recomputes anything. It reads `reports/summary.json`, so the
+report, the README numbers and the dashboard cannot drift apart.
+
+## What I built and what I would do next
+
+I wrote the rubric, the demo fixtures, the quality checks, the scoring and
+aggregation logic, the report generator and the dashboard. The rubric weights and
+the disagreement threshold are my judgement calls and are constants at the top of
+`rubric.py` so a reviewer can move them and see what changes.
+
+Known limits, stated plainly: two annotators is too few for a real kappa, the
+sample is 20 items, and there is no second adjudication pass. The next step would
+be a third annotator on the disputed rows, Krippendorff's alpha to handle the
+missing rows properly, and a per-dimension anchor revision for accuracy, since
+that is where the disagreement concentrates. Those are improvements to a working
+pipeline, not features I have already built.
+
+MIT licensed.
