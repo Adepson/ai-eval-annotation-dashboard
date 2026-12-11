@@ -1,6 +1,6 @@
 {
   "meta": {
-    "generated_at": "2026-12-11 19:20 UTC",
+    "generated_at": "2026-12-11 20:22 UTC",
     "items": 20,
     "rubric_weights": {
       "accuracy": 0.45,
@@ -140,7 +140,7 @@
     {
       "check": "conflicting_duplicates",
       "severity": "fail",
-      "message": "1 annotation key submitted twice with different scores, so neither copy can be trusted without review",
+      "message": "1 annotation key submitted twice with different scores; the first copy is kept for scoring and the key is listed for review",
       "count": 1,
       "rows": [
         {
