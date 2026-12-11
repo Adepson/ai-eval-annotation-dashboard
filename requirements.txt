@@ -1,4 +1,9 @@
-pandas>=2.2
-numpy>=1.26
-matplotlib>=3.8
-streamlit>=1.36
+# Pinned exactly: the committed artifacts in reports/ were generated with these
+# versions, so a fresh clone reproduces the same figures and a clean git tree.
+pandas==3.1.2
+numpy==2.5.5
+matplotlib==3.11.2
+streamlit==1.68.0
+
+# Test runner. tests/test_smoke.py also runs without pytest (python tests/test_smoke.py).
+pytest==9.2.0

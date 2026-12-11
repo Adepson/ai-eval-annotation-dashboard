@@ -215,7 +215,7 @@ def check_duplicates(annotations: Sequence[Annotation]) -> list[Issue]:
             severity="fail" if conflicting else "pass",
             message=(
                 f"{_count(len(conflicting), 'annotation key')} submitted twice with different "
-                "scores, so neither copy can be trusted without review"
+                "scores; the first copy is kept for scoring and the key is listed for review"
             ),
             rows=conflicting,
         ),

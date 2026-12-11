@@ -107,17 +107,22 @@ def main() -> None:
                 "on a 1-5 scale."
             )
 
-            st.markdown("**Rubric weights**")
-            st.dataframe(
-                pd.DataFrame(
-                    [
-                        {"Dimension": dim.label, "Weight": dim.weight, "Question": dim.question}
-                        for dim in DIMENSIONS
-                    ]
-                ),
-                hide_index=True,
-                width="stretch",
-            )
+        st.markdown("**Rubric weights**")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {"Dimension": dim.label, "Weight": dim.weight, "Question": dim.question}
+                    for dim in DIMENSIONS
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Dimension": st.column_config.TextColumn("Dimension", width="small"),
+                "Weight": st.column_config.NumberColumn("Weight", format="%.2f", width="small"),
+                "Question": st.column_config.TextColumn("Question", width="large"),
+            },
+        )
 
         figure = FIGURES / "composite_distribution.png"
         if figure.exists():
@@ -299,7 +304,7 @@ def main() -> None:
                 "instruction_following": "Instruction following",
                 "composite": "Composite",
                 "grade": "Grade",
-                "annotators": "Annotators",
+                "annotators": "Annotators (complete)",
                 "provisional": "Provisional",
             }
         )
@@ -308,6 +313,11 @@ def main() -> None:
         )
         filtered = display[display["Task"].isin(task_filter)]
         st.dataframe(filtered, hide_index=True, width="stretch", height=520)
+        st.caption(
+            "Annotators (complete) counts annotators who scored all three dimensions on that "
+            "response. The dimension averages use every valid score, so a response can have a "
+            "composite while this count is 1."
+        )
         st.download_button(
             "Download this table as CSV",
             filtered.to_csv(index=False).encode("utf-8"),

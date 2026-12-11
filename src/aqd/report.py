@@ -1,4 +1,4 @@
-"""Render the artifacts: a JSON summary, a markdown report and two figures.
+"""Render the artifacts: a JSON summary, a markdown report and three figures.
 
 Everything the dashboard reads is produced here, so the numbers in the README,
 the markdown report and the dashboard all come from one run of the pipeline.
@@ -7,6 +7,8 @@ the markdown report and the dashboard all come from one run of the pipeline.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
@@ -21,6 +23,40 @@ from .rubric import DIMENSIONS, PASS_THRESHOLD, rubric_summary  # noqa: E402
 INK = "#1f2933"
 MUTED = "#7b8794"
 MODEL_COLOURS = ("#2f6f8f", "#d08b3e")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _last_commit_time(paths: Sequence[str]) -> str:
+    """Epoch seconds of the newest commit that touched any of ``paths``."""
+    try:
+        return subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "log", "-1", "--format=%ct", "--", *paths],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def generated_at() -> str:
+    """A reproducible generation stamp.
+
+    A wall-clock timestamp would dirty the working tree on every run, which makes
+    the committed artifacts impossible to verify from a fresh clone. The stamp is
+    therefore taken from SOURCE_DATE_EPOCH when it is set, otherwise from the last
+    commit that changed the pipeline's inputs (``data/`` or ``src/``), falling back
+    to HEAD and only then to the clock for a copy with no git history.
+    """
+    epoch = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
+    if not epoch:
+        epoch = _last_commit_time(["data", "src"]) or _last_commit_time([])
+    try:
+        stamp = datetime.fromtimestamp(int(epoch), tz=timezone.utc)
+    except (TypeError, ValueError):
+        stamp = datetime.now(timezone.utc)
+    return stamp.strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _style_axes(axis) -> None:
@@ -159,7 +195,11 @@ def _markdown_report(dataset: dict, quality: dict, evaluation: dict, meta: dict)
 
     lines.append("# Evaluation and annotation quality report")
     lines.append("")
-    lines.append(f"Generated {meta['generated_at']} from `scripts/run_pipeline.py`.")
+    lines.append(
+        f"Generated {meta['generated_at']} from `scripts/run_pipeline.py`. That stamp comes from "
+        "the last commit that changed `data/` or `src/` (or from `SOURCE_DATE_EPOCH`), not from "
+        "the clock, so re-running the pipeline on a fresh clone reproduces this file byte for byte."
+    )
     lines.append("")
     lines.append(
         "All data in this repository is a small demo set built for this project: example "
@@ -244,6 +284,14 @@ def _markdown_report(dataset: dict, quality: dict, evaluation: dict, meta: dict)
         "Kappa is quadratic weighted, so a 5 vs 2 disagreement costs much more than 5 vs 4. "
         "Anything below roughly 0.6 on a five-point scale means the rubric wording, not the "
         "annotator, needs another pass."
+    )
+    lines.append("")
+    lines.append(
+        f"Pairs are complete two-annotator pairs, counted per dimension. The {dataset['responses']} "
+        "responses lose a pair when an annotator never submitted that row and when a submitted "
+        "score for that dimension is blank or out of range, which is why the pair count is lower "
+        "than the number of responses. A conflicting duplicate does not remove a pair: the first "
+        "copy is kept for scoring and the key is flagged in section 2."
     )
     lines.append("")
 
@@ -331,8 +379,9 @@ def _markdown_report(dataset: dict, quality: dict, evaluation: dict, meta: dict)
         "imputed and not treated as zero."
     )
     lines.append(
-        "- Duplicate rows are collapsed to the first submission for scoring, but every duplicate is "
-        "still listed in section 2."
+        "- Duplicate rows collapse to the first submission before scoring, identical copies and "
+        "conflicting copies alike. Every duplicate is still listed in section 2, and a conflicting "
+        "duplicate keeps its first copy but is flagged there for review rather than trusted silently."
     )
     lines.append(
         "- With two annotators and a single pass, kappa is a diagnostic of the rubric, not a "
@@ -361,7 +410,7 @@ def build_artifacts(
 
     public_quality = {key: value for key, value in quality.items() if not key.startswith("_")}
     meta = {
-        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "generated_at": generated_at(),
         "items": len(items),
         "rubric_weights": {dim.name: dim.weight for dim in DIMENSIONS},
         "pass_threshold": PASS_THRESHOLD,

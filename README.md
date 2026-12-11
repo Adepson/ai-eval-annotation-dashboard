@@ -36,8 +36,17 @@ streamlit run src/aqd/dashboard.py # the dashboard
 ```
 
 The build script is deterministic (fixed seed), so a fresh clone reproduces the
-same files and the same numbers. `python tests/test_smoke.py` re-runs the checks
-against `reports/summary.json` and asserts the dashboard renders.
+same data files. The report and the three figures are reproducible too: the
+dependencies are pinned to the exact versions in `requirements.txt`, and the
+"generated" stamp comes from the last commit that changed `data/` or `src/` (or
+from `SOURCE_DATE_EPOCH`) rather than the clock, so re-running the pipeline on a
+fresh clone leaves the working tree clean.
+
+`python tests/test_smoke.py` re-runs the checks against `reports/summary.json` and
+asserts the dashboard renders. `python -m pytest tests -q` does the same thing
+through pytest, which is in `requirements.txt`. If `reports/summary.json` is
+missing, both say so and point at the pipeline command instead of throwing a
+traceback.
 
 ## The rubric
 
@@ -64,23 +73,28 @@ demo data, on purpose, so the checks can be seen working.
 | --- | --- | --- |
 | `missing_rows` | An annotator never submitted a row for an item/response pair | 6 of 80 expected rows missing |
 | `duplicate_rows` | The same key submitted twice with identical scores | 3 duplicated keys |
-| `conflicting_duplicates` | The same key submitted twice with different scores | 1 key, neither copy trusted |
+| `conflicting_duplicates` | The same key submitted twice with different scores | 1 key, first copy kept and flagged |
 | `invalid_values` | Blank, non-numeric or out-of-range scores | 3 fields |
 | `orphan_rows` | Rows referencing an item or response that is not in the dataset | 1 row |
 
 The cleaning policy is explicit and printed in the report: orphans are dropped,
-duplicates collapse to the first submission, invalid values are excluded field by
-field rather than zeroed, and a missing row is never imputed. Those decisions
-change the denominator, so the report states both the rows received (79 of 80,
-92.5 percent complete) and the rows actually scored.
+duplicates collapse to the first submission (identical and conflicting copies
+alike, with the conflicting key still listed for review), invalid values are
+excluded field by field rather than zeroed, and a missing row is never imputed.
+Those decisions change the denominator, so the report states both the rows
+received (79 of 80, 92.5 percent complete) and the rows actually scored.
 
 ![Composite score distribution](reports/figures/composite_distribution.png)
 
 ## Inter-rater agreement
 
-Two annotators scored every response independently. Agreement is reported per
-dimension as exact agreement, agreement within one point, and quadratic weighted
-kappa, which punishes a 5-versus-2 split far more than 5-versus-4.
+Two annotators were asked to score every response independently, and agreement is
+reported per dimension as exact agreement, agreement within one point, and
+quadratic weighted kappa, which punishes a 5-versus-2 split far more than
+5-versus-4. In the demo data the coverage is not complete: one annotator
+submitted 36 of 40 rows, so 6 rows were never scored by both people. The table
+below is therefore agreement on the rows that do have two scores, not on all 40
+responses.
 
 | Dimension | Pairs | Exact | Within 1 | Mean abs. diff | Kappa |
 | --- | --- | --- | --- | --- | --- |
@@ -93,9 +107,13 @@ deciding whether a single false aside is a 2 or a 3 is exactly the judgement the
 rubric words least precisely.
 
 One honest caveat: with two annotators and a single pass, kappa is a diagnostic
-of the rubric wording, not a measurement of annotator skill. Six missing rows
-mean the pair count is 33, not 40, and that is a data problem rather than a
-finding about anyone's ability.
+of the rubric wording, not a measurement of annotator skill. The pair count is 33
+per dimension out of 40 responses, and both causes are data problems: 6 rows were
+never submitted by the second annotator, and one further response has a blank or
+out-of-range score in that dimension (blank instruction-following on `sum_03`/b,
+relevance `0` on `fqa_07`/b, accuracy `6` on `ins_03`/b), so it drops out of that
+dimension only. 40 minus 6 minus 1 is 33. The conflicting duplicate on
+`sum_04`/a does not reduce the count, because the first copy is the one used.
 
 ## Adjudication instead of silent averaging
 
@@ -122,6 +140,12 @@ averaged across dimensions would hide it.
 
 The report also recomputes the ranking using one annotator at a time. Model A
 stays ahead under both, so the conclusion does not rest on one person's scores.
+
+The dashboard's Data tab labels its per-response count "Annotators (complete)"
+because it counts the annotators who scored all three dimensions. The dimension
+averages behind the composite are looser than that: any valid score counts, so a
+response can carry a composite while that count is 1. The caption under the table
+says the same thing, since the two numbers being different is easy to misread.
 
 ![Agreement by dimension](reports/figures/agreement_by_dimension.png)
 
