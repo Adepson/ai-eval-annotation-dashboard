@@ -13,6 +13,7 @@ import json
 import sys
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -150,9 +151,24 @@ def main() -> None:
             index="Dimension", columns="Model", values="Mean score"
         )
         st.markdown("**Mean score by dimension**")
-        # Horizontal bars keep the full dimension labels readable; the default
-        # vertical axis truncates "Instruction following" with an ellipsis.
-        st.bar_chart(chart, height=300, horizontal=True)
+        # Explicit axis config: st.bar_chart truncates long dimension names
+        # ("Instruction follow...") because of Altair's default label limit.
+        chart_long = chart.reset_index().melt(
+            id_vars="Dimension", var_name="Model", value_name="Mean score"
+        )
+        st.altair_chart(
+            alt.Chart(chart_long)
+            .mark_bar()
+            .encode(
+                y=alt.Y("Dimension:N", title=None, axis=alt.Axis(labelLimit=400)),
+                yOffset="Model:N",
+                x=alt.X("Mean score:Q", scale=alt.Scale(domain=[0, 5])),
+                color=alt.Color("Model:N", legend=alt.Legend(orient="bottom", title=None)),
+                tooltip=["Dimension:N", "Model:N", "Mean score:Q"],
+            )
+            .properties(height=300),
+            use_container_width=True,
+        )
 
         st.markdown("**Mean score by task type**")
         task_rows = []
