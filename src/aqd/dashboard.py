@@ -62,9 +62,8 @@ def main() -> None:
 
     st.title("AI response evaluation and annotation quality")
     st.caption(
-        f"Synthetic demo data, generated {summary['meta']['generated_at']}. "
-        "Model responses and annotations in this repository were written for this project, "
-        "not collected from a client."
+        f"Demo data, generated {summary['meta']['generated_at']}. "
+        "The model responses and annotations here are examples that ship with the project."
     )
 
     dataset = summary["dataset"]

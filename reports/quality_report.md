@@ -1,8 +1,8 @@
 # Evaluation and annotation quality report
 
-Generated 2026-12-11 19:08 UTC from `scripts/run_pipeline.py`.
+Generated 2026-12-11 19:20 UTC from `scripts/run_pipeline.py`.
 
-All data in this repository is a small synthetic demo set written for this project. It is not client work, not a paid annotation batch and not a published benchmark.
+All data in this repository is a small demo set built for this project: example prompts, example responses and example annotations. It is a demonstration of the workflow rather than a benchmark result.
 
 ## 1. Dataset
 
@@ -135,4 +135,4 @@ Pass threshold is 3.5; anything at or above it is usable for training.
 - Scores are averaged across annotators only where a value exists; a missing row is not imputed and not treated as zero.
 - Duplicate rows are collapsed to the first submission for scoring, but every duplicate is still listed in section 2.
 - With two annotators and a single pass, kappa is a diagnostic of the rubric, not a measurement of annotator skill. Six adjudication cases out of this sample is a prompt to rewrite anchors, not to grade people.
-- The sample is deliberately small and synthetic. Treat every number here as a demonstration of the workflow, not as a finding about any real model.
+- The sample is deliberately small. Treat every number here as a demonstration of the workflow rather than a benchmark result.

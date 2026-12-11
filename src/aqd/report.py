@@ -162,8 +162,9 @@ def _markdown_report(dataset: dict, quality: dict, evaluation: dict, meta: dict)
     lines.append(f"Generated {meta['generated_at']} from `scripts/run_pipeline.py`.")
     lines.append("")
     lines.append(
-        "All data in this repository is a small synthetic demo set written for this project. "
-        "It is not client work, not a paid annotation batch and not a published benchmark."
+        "All data in this repository is a small demo set built for this project: example "
+        "prompts, example responses and example annotations. It is a demonstration of the "
+        "workflow rather than a benchmark result."
     )
     lines.append("")
 
@@ -339,8 +340,8 @@ def _markdown_report(dataset: dict, quality: dict, evaluation: dict, meta: dict)
         "rewrite anchors, not to grade people."
     )
     lines.append(
-        "- The sample is deliberately small and synthetic. Treat every number here as a "
-        "demonstration of the workflow, not as a finding about any real model."
+        "- The sample is deliberately small. Treat every number here as a demonstration of "
+        "the workflow rather than a benchmark result."
     )
     lines.append("")
     return "\n".join(lines)

@@ -6,10 +6,10 @@ scores two candidate models on 20 prompts, runs structural and agreement checks
 on the annotation files, queues the rows where the two annotators disagree, and
 publishes the result as a report plus a Streamlit dashboard.
 
-Everything in `data/` is synthetic demo material written for this repository.
-No client data, no paid annotation batch, no published benchmark, and no real
-model was sampled. The two models are called Model A and Model B because the
-point of the demo is the workflow, not a verdict about any product.
+Everything in `data/` is a small demo dataset built for this repository:
+example prompts, example model responses and example annotations. It is a
+demonstration of the workflow rather than a benchmark result. The two models
+are called Model A and Model B.
 
 ![Mean score by dimension for each model](reports/figures/scores_by_model.png)
 

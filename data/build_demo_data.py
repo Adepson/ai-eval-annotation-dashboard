@@ -1,9 +1,8 @@
 """Build the demo fixtures used by the dashboard.
 
-Everything in this folder is illustrative. The prompts, the model responses
-and the two sets of annotations were written by hand for this portfolio
-project. They are not real production output, not published benchmark data
-and not client work.
+Everything in this folder is a demo fixture. The prompts, the model responses
+and the two sets of annotations are examples written for this portfolio
+project, and the annotation defects described below are deliberate.
 
 The script exists for two reasons:
   1. the fixtures are reproducible from source instead of being opaque CSVs;
