@@ -1,6 +1,6 @@
 # Evaluation and annotation quality report
 
-Generated 2026-12-11 20:22 UTC from `scripts/run_pipeline.py`. That stamp comes from the last commit that changed `data/` or `src/` (or from `SOURCE_DATE_EPOCH`), not from the clock, so re-running the pipeline on a fresh clone reproduces this file byte for byte.
+Generated 2026-12-11 20:27 UTC from `scripts/run_pipeline.py`. That stamp comes from the last commit that changed `data/` or `src/` (or from `SOURCE_DATE_EPOCH`), not from the clock, so re-running the pipeline on a fresh clone reproduces this file byte for byte.
 
 All data in this repository is a small demo set built for this project: example prompts, example responses and example annotations. It is a demonstration of the workflow rather than a benchmark result.
 
