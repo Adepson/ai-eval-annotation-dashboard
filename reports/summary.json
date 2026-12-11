@@ -1,6 +1,7 @@
 {
   "meta": {
-    "generated_at": "2026-12-11 20:27 UTC",
+    "source_fingerprint": "001d26d8e178",
+    "generated_at": null,
     "items": 20,
     "rubric_weights": {
       "accuracy": 0.45,

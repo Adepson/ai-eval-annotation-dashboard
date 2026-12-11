@@ -62,8 +62,14 @@ def main() -> None:
     rows = pd.DataFrame(summary["rows"])
 
     st.title("AI response evaluation and annotation quality")
+    meta = summary["meta"]
+    provenance = (
+        f"generated {meta['generated_at']}"
+        if meta.get("generated_at")
+        else f"built from inputs fingerprint {meta.get('source_fingerprint', 'unknown')}"
+    )
     st.caption(
-        f"Demo data, generated {summary['meta']['generated_at']}. "
+        f"Demo data, {provenance}. "
         "The model responses and annotations here are examples that ship with the project."
     )
 
@@ -85,28 +91,45 @@ def main() -> None:
 
     with tabs[0]:
         st.subheader("What the rubric says")
-        left, right = st.columns([3, 2])
-        with left:
-            figure = FIGURES / "scores_by_model.png"
-            if figure.exists():
-                st.image(str(figure), width="stretch")
-        with right:
-            table = pd.DataFrame(
-                [
-                    {
-                        "Model": model,
-                        "Mean composite": summary["models"][model]["mean_composite"],
-                        "Pass rate": f"{summary['models'][model]['pass_rate']:.0%}",
-                        "Provisional": summary["models"][model]["provisional"],
-                    }
-                    for model in models
-                ]
-            )
-            st.dataframe(table, hide_index=True, width="stretch")
-            st.caption(
-                f"Highest mean composite: {top_model}. Pass threshold is {PASS_THRESHOLD} "
-                "on a 1-5 scale."
-            )
+
+        figure = FIGURES / "scores_by_model.png"
+        if figure.exists():
+            st.image(str(figure), width="stretch")
+
+        # The comparison table used to sit in a narrow column beside the chart.
+        # Four columns did not fit there: at an 820px viewport the container was
+        # about 305px wide and the last column ("Provisional") needed a sideways
+        # scroll to read. It now takes the full width of the tab and every column
+        # is pinned small, which also keeps it inside a phone-width viewport.
+        st.markdown("**Model comparison**")
+        table = pd.DataFrame(
+            [
+                {
+                    "Model": model,
+                    "Composite": summary["models"][model]["mean_composite"],
+                    "Pass rate": f"{summary['models'][model]['pass_rate']:.0%}",
+                    "Provisional": summary["models"][model]["provisional"],
+                }
+                for model in models
+            ]
+        )
+        st.dataframe(
+            table,
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Model": st.column_config.TextColumn("Model", width="small"),
+                "Composite": st.column_config.NumberColumn(
+                    "Composite", format="%.2f", width="small"
+                ),
+                "Pass rate": st.column_config.TextColumn("Pass rate", width="small"),
+                "Provisional": st.column_config.NumberColumn("Provisional", format="%d", width="small"),
+            },
+        )
+        st.caption(
+            f"Composite is the weighted mean score out of 5. Highest: {top_model}. "
+            f"Pass threshold is {PASS_THRESHOLD}."
+        )
 
         st.markdown("**Rubric weights**")
         st.dataframe(
@@ -167,7 +190,7 @@ def main() -> None:
                 tooltip=["Dimension:N", "Model:N", "Mean score:Q"],
             )
             .properties(height=300),
-            use_container_width=True,
+            width="stretch",
         )
 
         st.markdown("**Mean score by task type**")

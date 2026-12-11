@@ -6,9 +6,9 @@ the markdown report and the dashboard all come from one run of the pipeline.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
@@ -26,36 +26,52 @@ MODEL_COLOURS = ("#2f6f8f", "#d08b3e")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _last_commit_time(paths: Sequence[str]) -> str:
-    """Epoch seconds of the newest commit that touched any of ``paths``."""
-    try:
-        return subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "log", "-1", "--format=%ct", "--", *paths],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        ).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+INPUT_DIRS = ("data", "src")
 
 
-def generated_at() -> str:
-    """A reproducible generation stamp.
+def source_fingerprint(paths: Sequence[str] = INPUT_DIRS) -> str:
+    """A short SHA-256 over the files the pipeline actually reads.
 
-    A wall-clock timestamp would dirty the working tree on every run, which makes
-    the committed artifacts impossible to verify from a fresh clone. The stamp is
-    therefore taken from SOURCE_DATE_EPOCH when it is set, otherwise from the last
-    commit that changed the pipeline's inputs (``data/`` or ``src/``), falling back
-    to HEAD and only then to the clock for a copy with no git history.
+    The stamp has to be a function of the inputs alone. A commit timestamp is not:
+    the commit that carries a regenerated report is itself a commit that changed
+    ``src/``, so the value baked into the file can never match the value the next
+    run computes, and the tree stays dirty forever. Hashing the inputs closes that
+    loop. Renaming or editing a file changes the fingerprint; running the pipeline
+    twice on the same checkout does not.
+    """
+    digest = hashlib.sha256()
+    for name in paths:
+        root = REPO_ROOT / name
+        if not root.is_dir():
+            continue
+        files = sorted(
+            path
+            for path in root.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts and path.suffix not in {".pyc", ".pyo"}
+        )
+        for path in files:
+            digest.update(path.relative_to(REPO_ROOT).as_posix().encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(path.read_bytes())
+            digest.update(b"\0")
+    return digest.hexdigest()[:12]
+
+
+def generated_at() -> str | None:
+    """An optional human date, recorded only when the caller pins one.
+
+    A wall-clock stamp would dirty the working tree on every run, so the artifacts
+    are identified by ``source_fingerprint`` instead. ``SOURCE_DATE_EPOCH`` still
+    works when a real date is wanted (a release, for instance); otherwise this
+    returns None and the report says the fingerprint is the stamp.
     """
     epoch = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
     if not epoch:
-        epoch = _last_commit_time(["data", "src"]) or _last_commit_time([])
+        return None
     try:
         stamp = datetime.fromtimestamp(int(epoch), tz=timezone.utc)
     except (TypeError, ValueError):
-        stamp = datetime.now(timezone.utc)
+        return None
     return stamp.strftime("%Y-%m-%d %H:%M UTC")
 
 
@@ -195,10 +211,13 @@ def _markdown_report(dataset: dict, quality: dict, evaluation: dict, meta: dict)
 
     lines.append("# Evaluation and annotation quality report")
     lines.append("")
+    stamp = meta.get("generated_at")
+    lead = f"Generated {stamp} " if stamp else "Generated "
     lines.append(
-        f"Generated {meta['generated_at']} from `scripts/run_pipeline.py`. That stamp comes from "
-        "the last commit that changed `data/` or `src/` (or from `SOURCE_DATE_EPOCH`), not from "
-        "the clock, so re-running the pipeline on a fresh clone reproduces this file byte for byte."
+        f"{lead}from inputs fingerprint `{meta['source_fingerprint']}` by `scripts/run_pipeline.py`. "
+        "That fingerprint is a SHA-256 over `data/` and `src/`, not a clock reading, so re-running "
+        "the pipeline on a fresh clone reproduces this file byte for byte and leaves the working "
+        "tree clean. Set `SOURCE_DATE_EPOCH` if you want a date recorded alongside it."
     )
     lines.append("")
     lines.append(
@@ -410,6 +429,7 @@ def build_artifacts(
 
     public_quality = {key: value for key, value in quality.items() if not key.startswith("_")}
     meta = {
+        "source_fingerprint": source_fingerprint(),
         "generated_at": generated_at(),
         "items": len(items),
         "rubric_weights": {dim.name: dim.weight for dim in DIMENSIONS},

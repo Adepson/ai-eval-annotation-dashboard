@@ -38,9 +38,11 @@ streamlit run src/aqd/dashboard.py # the dashboard
 The build script is deterministic (fixed seed), so a fresh clone reproduces the
 same data files. The report and the three figures are reproducible too: the
 dependencies are pinned to the exact versions in `requirements.txt`, and the
-"generated" stamp comes from the last commit that changed `data/` or `src/` (or
-from `SOURCE_DATE_EPOCH`) rather than the clock, so re-running the pipeline on a
-fresh clone leaves the working tree clean.
+report is stamped with a fingerprint of its inputs (a short SHA-256 over `data/`
+and `src/`) instead of the wall clock, so re-running the pipeline on a fresh
+clone rewrites the same bytes and leaves the working tree clean. Set
+`SOURCE_DATE_EPOCH` if you want a human-readable date in the report as well; the
+default output carries no clock time at all.
 
 `python tests/test_smoke.py` re-runs the checks against `reports/summary.json` and
 asserts the dashboard renders. `python -m pytest tests -q` does the same thing

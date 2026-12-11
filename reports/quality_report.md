@@ -1,6 +1,6 @@
 # Evaluation and annotation quality report
 
-Generated 2026-12-11 20:27 UTC from `scripts/run_pipeline.py`. That stamp comes from the last commit that changed `data/` or `src/` (or from `SOURCE_DATE_EPOCH`), not from the clock, so re-running the pipeline on a fresh clone reproduces this file byte for byte.
+Generated from inputs fingerprint `001d26d8e178` by `scripts/run_pipeline.py`. That fingerprint is a SHA-256 over `data/` and `src/`, not a clock reading, so re-running the pipeline on a fresh clone reproduces this file byte for byte and leaves the working tree clean. Set `SOURCE_DATE_EPOCH` if you want a date recorded alongside it.
 
 All data in this repository is a small demo set built for this project: example prompts, example responses and example annotations. It is a demonstration of the workflow rather than a benchmark result.
 
