@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
+from html import escape
 from pathlib import Path
 
 import altair as alt
@@ -132,21 +133,7 @@ def main() -> None:
         )
 
         st.markdown("**Rubric weights**")
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {"Dimension": dim.label, "Weight": dim.weight, "Question": dim.question}
-                    for dim in DIMENSIONS
-                ]
-            ),
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "Dimension": st.column_config.TextColumn("Dimension", width="small"),
-                "Weight": st.column_config.NumberColumn("Weight", format="%.2f", width="small"),
-                "Question": st.column_config.TextColumn("Question", width="large"),
-            },
-        )
+        st.markdown(rubric_weights_html(), unsafe_allow_html=True)
 
         figure = FIGURES / "composite_distribution.png"
         if figure.exists():
@@ -367,6 +354,101 @@ def main() -> None:
             file_name="scored_responses.csv",
             mime="text/csv",
         )
+
+
+RUBRIC_TABLE_CSS = """
+<style>
+.aqd-rubric-wrap { width: 100%; max-width: 100%; }
+table.aqd-rubric {
+  width: 100%;
+  max-width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+table.aqd-rubric th,
+table.aqd-rubric td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid rgba(49, 51, 63, 0.15);
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: manual;
+}
+table.aqd-rubric th { font-weight: 600; }
+table.aqd-rubric col.aqd-col-dim { width: 30%; }
+table.aqd-rubric col.aqd-col-weight { width: 13%; }
+table.aqd-rubric col.aqd-col-question { width: 57%; }
+@media (max-width: 640px) {
+  table.aqd-rubric,
+  table.aqd-rubric tbody,
+  table.aqd-rubric tr,
+  table.aqd-rubric td { display: block; width: 100%; }
+  table.aqd-rubric colgroup,
+  table.aqd-rubric thead { display: none; }
+  table.aqd-rubric tr {
+    box-sizing: border-box;
+    border: 1px solid rgba(49, 51, 63, 0.2);
+    border-radius: 0.5rem;
+    padding: 0.55rem 0.7rem;
+    margin: 0 0 0.55rem;
+  }
+  table.aqd-rubric tr:last-child { margin-bottom: 0; }
+  table.aqd-rubric td {
+    box-sizing: border-box;
+    border: 0;
+    padding: 0;
+  }
+  table.aqd-rubric td.aqd-dim { font-weight: 600; }
+  table.aqd-rubric td.aqd-weight {
+    font-size: 0.8rem;
+    opacity: 0.75;
+    margin: 0.1rem 0 0.35rem;
+  }
+  table.aqd-rubric td.aqd-weight::before { content: "weight "; }
+  table.aqd-rubric td.aqd-question { font-size: 0.85rem; }
+}
+</style>
+"""
+
+
+def rubric_weights_html() -> str:
+    """The rubric weights as a table whose long question text wraps.
+
+    st.dataframe is a canvas grid: it never wraps a cell and always scrolls
+    sideways, which pushed the Question column off-screen on a phone. This
+    plain HTML table wraps instead, and the media query turns each row into a
+    stacked block under 640px, so the whole rubric stays readable without any
+    horizontal scrolling. Wording and weights come straight from rubric.py.
+    """
+    rows = "".join(
+        "<tr>"
+        f'<td class="aqd-dim">{escape(dim.label)}</td>'
+        f'<td class="aqd-weight">{dim.weight:.2f}</td>'
+        f'<td class="aqd-question">{escape(dim.question)}</td>'
+        "</tr>"
+        for dim in DIMENSIONS
+    )
+    return (
+        RUBRIC_TABLE_CSS
+        + '<div class="aqd-rubric-wrap">'
+        + '<table class="aqd-rubric" aria-label="Rubric dimensions, weights and questions">'
+        + "<colgroup>"
+        + '<col class="aqd-col-dim" />'
+        + '<col class="aqd-col-weight" />'
+        + '<col class="aqd-col-question" />'
+        + "</colgroup>"
+        + "<thead><tr>"
+        + '<th scope="col">Dimension</th>'
+        + '<th scope="col">Weight</th>'
+        + '<th scope="col">Question</th>'
+        + "</tr></thead><tbody>"
+        + rows
+        + "</tbody></table></div>"
+    )
 
 
 def adjudication_note(entry: dict, item: dict) -> str:

@@ -69,6 +69,30 @@ def test_dashboard_renders() -> None:
     assert app.title[0].value.lower().startswith("ai response evaluation")
 
 
+def test_rubric_weights_table_keeps_every_word() -> None:
+    """The rubric table wraps its question text, so no cell can be scrolled away.
+
+    It is rendered as HTML rather than st.dataframe because the dataframe grid
+    never wraps a cell: at phone widths the Question column sat outside the
+    viewport and needed a sideways scroll. This guards the wording and the
+    weight values that the table is supposed to show in full.
+    """
+    summary()
+    from streamlit.testing.v1 import AppTest
+
+    from aqd.rubric import DIMENSIONS
+
+    app = AppTest.from_file(str(ROOT / "src" / "aqd" / "dashboard.py"), default_timeout=60)
+    app.run()
+    assert not app.exception, app.exception
+    rendered = "\n".join(block.value for block in app.markdown)
+    assert "aqd-rubric" in rendered, "rubric table is not the wrapping HTML table"
+    for dim in DIMENSIONS:
+        assert dim.label in rendered
+        assert f"{dim.weight:.2f}" in rendered
+        assert dim.question in rendered
+
+
 if __name__ == "__main__":
     if not SUMMARY_PATH.exists():
         print(MISSING_SUMMARY)
