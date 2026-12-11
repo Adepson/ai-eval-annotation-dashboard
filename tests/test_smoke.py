@@ -93,6 +93,29 @@ def test_rubric_weights_table_keeps_every_word() -> None:
         assert dim.question in rendered
 
 
+def test_tab_bar_wraps_instead_of_scrolling() -> None:
+    """All five tabs must fit a phone width without a sideways scroll.
+
+    st.tabs renders one flex row with overflow-x: auto, so on a narrow screen
+    the strip scrolled and the later tabs sat outside the viewport. The
+    dashboard now lets that row wrap under 640px. This asserts the rule is
+    still shipped and that all five tab labels still exist.
+    """
+    summary()
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(ROOT / "src" / "aqd" / "dashboard.py"), default_timeout=60)
+    app.run()
+    assert not app.exception, app.exception
+    rendered = "\n".join(block.value for block in app.markdown)
+    assert '[data-testid="stTabs"] [role="tablist"]' in rendered
+    assert "flex-wrap: wrap" in rendered
+    assert "overflow-x: visible" in rendered
+    source = (ROOT / "src" / "aqd" / "dashboard.py").read_text(encoding="utf-8")
+    for label in ("Overview", "Model comparison", "Annotation quality", "Disagreement review", "Data"):
+        assert f'"{label}"' in source, f"tab label missing: {label}"
+
+
 if __name__ == "__main__":
     if not SUMMARY_PATH.exists():
         print(MISSING_SUMMARY)

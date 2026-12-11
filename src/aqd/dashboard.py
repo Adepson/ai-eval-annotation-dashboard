@@ -356,8 +356,26 @@ def main() -> None:
         )
 
 
-RUBRIC_TABLE_CSS = """
+DASHBOARD_CSS = """
 <style>
+/* The five tabs are one flex row with overflow-x: auto, so on a phone the
+   strip scrolls sideways and the last tabs sit outside the viewport. Under
+   640px let the row wrap instead: every tab stays visible and reachable, and
+   the strip never needs a horizontal scroll. Above 640px nothing changes.
+   These rules ride along with the rubric table's style block because a style
+   element applies to the whole document, and reusing it avoids dropping a
+   stray empty container above the tabs. */
+@media (max-width: 640px) {
+  [data-testid="stTabs"] [role="tablist"] {
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    row-gap: 0.1rem;
+    column-gap: 1rem;
+  }
+  [data-testid="stTabs"] [role="tab"] {
+    flex: 0 1 auto;
+  }
+}
 .aqd-rubric-wrap { width: 100%; max-width: 100%; }
 table.aqd-rubric {
   width: 100%;
@@ -433,7 +451,7 @@ def rubric_weights_html() -> str:
         for dim in DIMENSIONS
     )
     return (
-        RUBRIC_TABLE_CSS
+        DASHBOARD_CSS
         + '<div class="aqd-rubric-wrap">'
         + '<table class="aqd-rubric" aria-label="Rubric dimensions, weights and questions">'
         + "<colgroup>"
