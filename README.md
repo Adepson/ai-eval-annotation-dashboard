@@ -45,8 +45,8 @@ fresh clone leaves the working tree clean.
 `python tests/test_smoke.py` re-runs the checks against `reports/summary.json` and
 asserts the dashboard renders. `python -m pytest tests -q` does the same thing
 through pytest, which is in `requirements.txt`. If `reports/summary.json` is
-missing, both say so and point at the pipeline command instead of throwing a
-traceback.
+missing, both report a readable message naming the pipeline command instead of a
+bare traceback.
 
 ## The rubric
 

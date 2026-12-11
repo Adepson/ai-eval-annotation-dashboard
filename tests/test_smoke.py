@@ -3,8 +3,8 @@
     python -m pytest tests -q      (or)      python tests/test_smoke.py
 
 These run against reports/summary.json, so run scripts/run_pipeline.py first.
-If that file is missing the tests skip with a readable message instead of
-failing with a traceback.
+If that file is missing the tests fail with a readable message that names the
+pipeline command, instead of a bare FileNotFoundError traceback.
 """
 
 from __future__ import annotations
@@ -24,13 +24,9 @@ MISSING_SUMMARY = (
 
 
 def summary() -> dict:
-    """Load the pipeline output, skipping with a clear message when it is absent."""
+    """Load the pipeline output, failing with a readable message when it is absent."""
     if not SUMMARY_PATH.exists():
-        if "pytest" in sys.modules:
-            import pytest
-
-            pytest.skip(MISSING_SUMMARY)
-        raise SystemExit(MISSING_SUMMARY)
+        raise AssertionError(MISSING_SUMMARY)
     return json.loads(SUMMARY_PATH.read_text(encoding="utf-8"))
 
 

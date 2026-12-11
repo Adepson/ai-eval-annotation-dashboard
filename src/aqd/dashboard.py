@@ -150,7 +150,9 @@ def main() -> None:
             index="Dimension", columns="Model", values="Mean score"
         )
         st.markdown("**Mean score by dimension**")
-        st.bar_chart(chart, height=300)
+        # Horizontal bars keep the full dimension labels readable; the default
+        # vertical axis truncates "Instruction following" with an ellipsis.
+        st.bar_chart(chart, height=300, horizontal=True)
 
         st.markdown("**Mean score by task type**")
         task_rows = []
@@ -198,7 +200,9 @@ def main() -> None:
                 for check in summary["checks"]
             ]
         )
-        st.dataframe(checks, hide_index=True, width="stretch")
+        st.table(
+            checks.style.set_properties(**{"white-space": "pre-wrap", "text-align": "left"})
+        )
 
         st.subheader("Coverage per annotator")
         coverage = pd.DataFrame(
