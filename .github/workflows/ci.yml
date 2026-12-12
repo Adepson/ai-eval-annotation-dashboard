@@ -11,12 +11,15 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # 3.12 is the floor, not a preference: numpy==2.5.5 in requirements.txt
+      # declares requires-python >=3.12, so a 3.11 job fails at install time.
+      # Keep this matrix at or above the highest requires-python in the pins.
       matrix:
-        python-version: ["3.11", "3.13"]
+        python-version: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
