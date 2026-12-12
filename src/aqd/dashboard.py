@@ -194,11 +194,16 @@ def main() -> None:
         st.dataframe(
             pd.DataFrame(task_rows).pivot(index="Task type", columns="Model", values="Mean composite"),
             width="stretch",
+            alt="Mean composite score by task type and model",
         )
 
         st.markdown("**Does the ranking depend on one annotator?**")
         sensitivity = pd.DataFrame(summary["annotator_sensitivity"]).T
-        st.dataframe(sensitivity.round(2), width="stretch")
+        st.dataframe(
+            sensitivity.round(2),
+            width="stretch",
+            alt="Model means recomputed with each annotator left out",
+        )
         st.caption(
             "Each row recomputes the model means using only that annotator's scores. "
             "If the ranking flips, the conclusion rests on one person's judgement."
@@ -497,6 +502,16 @@ table.aqd-rubric col.aqd-col-question { width: 57%; }
    the breakpoint the grid is untouched, so the desktop view is unchanged.
    The 1000px below must equal CARD_BREAKPOINT_PX; tests/test_smoke.py checks it. */
 .aqd-figure { display: block; width: 100%; max-width: 100%; height: auto; }
+/* Streamlit's dataframe is a canvas with tabindex=0 that painted nothing when
+   it took focus: a whole-grid screenshot diff measured 0 to 2 changed pixels on
+   a 117,390-pixel grid, so a keyboard user could not see where focus had gone.
+   The ring is drawn inside the box (negative offset) because the grid clips its
+   overflow; #b3122a measures about 7.8:1 against white, above the 3:1 floor for
+   a focus indicator. */
+[data-testid="data-grid-canvas"]:focus-visible {
+  outline: 3px solid #b3122a;
+  outline-offset: -3px;
+}
 /* Streamlit clips a metric label with text-overflow: ellipsis inside a fixed
    column, so at 641px "Annotated responses" and "Needs adjudication" were cut
    to "Annotated respons…" and "Needs adjudicat…". Let the label wrap onto a
@@ -676,7 +691,10 @@ def responsive_table(
     phone or a tablet never has to swipe a grid sideways and no value is lost.
     """
     with st.container(key=f"{GRID_KEY_PREFIX}{key}"):
-        options: dict = {"hide_index": True, "width": "stretch"}
+        # alt names the grid itself: without it every dataframe canvas is an
+        # unnamed Tab stop and each grid's toolbar buttons ("Show/hide
+        # columns", "Download as CSV") share one name across the page.
+        options: dict = {"hide_index": True, "width": "stretch", "alt": aria_label}
         if height is not None:
             options["height"] = height
         if column_config is not None:
