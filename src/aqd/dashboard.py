@@ -19,6 +19,7 @@ from typing import Sequence
 import altair as alt
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
@@ -418,6 +419,11 @@ def main() -> None:
             mime="text/csv",
         )
 
+    # Last, once every tab has been built: name the canvas inside each grid.
+    # Streamlit names the region around a grid from `alt` but never the canvas
+    # that takes keyboard focus, so this is what makes each grid announce itself.
+    name_data_grids()
+
 
 DASHBOARD_CSS = """
 <style>
@@ -574,6 +580,82 @@ table.aqd-rubric col.aqd-col-question { width: 57%; }
 }
 </style>
 """
+
+# Streamlit's dataframe renders a <canvas> and names the <div role="region">
+# around it from the `alt` argument, but the canvas itself stays unnamed and the
+# canvas is the element the grid puts in the tab order. A keyboard or screen
+# reader user tabbing into any grid therefore landed on a bare "canvas" with no
+# name at all, on every tab. `alt` cannot fix that from Python: Streamlit only
+# reads it for the region wrapper.
+#
+# This helper copies the region's name onto the canvas inside it, and onto the
+# grid table Streamlit renders for assistive technology, which is also unnamed.
+# It matches each canvas to its own wrapper, so it never depends on the order
+# grids happen to render in, and a MutationObserver re-applies the names when a
+# grid is re-mounted: Streamlit only mounts a tab's grid when that tab becomes
+# visible, and a filter change rebuilds the grid. Nothing else on the page is
+# touched, and the script does nothing when a grid has no `alt`.
+GRID_LABEL_SCRIPT = """
+<script>
+(function () {
+  var doc = window.parent.document;
+  var frame = window.frameElement;
+  if (frame) {
+    // This helper carries no content of its own. Give it a title so it is not
+    // an unnamed frame, and keep it out of the tab order and the a11y tree.
+    frame.setAttribute("title", "Names the data grids");
+    frame.setAttribute("aria-hidden", "true");
+    frame.setAttribute("tabindex", "-1");
+  }
+
+  function nameGrid(region) {
+    var name = region.getAttribute("aria-label");
+    if (!name) return;
+    var canvas = region.querySelector("canvas");
+    if (canvas && canvas.getAttribute("aria-label") !== name) {
+      canvas.setAttribute("aria-label", name);
+    }
+    var grid = region.querySelector('table[role="grid"]');
+    if (grid && grid.getAttribute("aria-label") !== name) {
+      grid.setAttribute("aria-label", name);
+    }
+  }
+
+  function nameAll() {
+    var regions = doc.querySelectorAll('[data-testid="stDataFrameResizable"]');
+    for (var i = 0; i < regions.length; i++) {
+      nameGrid(regions[i]);
+    }
+  }
+
+  if (window.parent.__aqdGridNamer) {
+    window.parent.__aqdGridNamer.disconnect();
+  }
+  // The comparisons inside nameGrid stop this from looping: a write only
+  // happens when the value actually differs, so the observer settles.
+  var observer = new MutationObserver(nameAll);
+  observer.observe(doc.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["aria-label"]
+  });
+  window.parent.__aqdGridNamer = observer;
+  nameAll();
+})();
+</script>
+"""
+
+
+def name_data_grids() -> None:
+    """Give every dataframe canvas the name its grid already carries.
+
+    The grids are named through ``alt`` (see :func:`responsive_table`), which
+    names the surrounding region but leaves the canvas in the tab order
+    unnamed. This runs once, after the tabs are built, and keeps the names on
+    the canvases as grids mount and re-render.
+    """
+    components.html(GRID_LABEL_SCRIPT, height=0)
 
 
 def rubric_weights_html() -> str:

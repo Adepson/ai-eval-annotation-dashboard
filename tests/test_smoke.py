@@ -350,6 +350,46 @@ def test_annotation_note_describes_the_real_validation() -> None:
     assert "Unscored" in note
 
 
+def test_every_grid_names_the_canvas_it_focuses() -> None:
+    """Each dataframe must name the canvas a keyboard user lands on.
+
+    ``alt`` names the region Streamlit draws around a grid, but the grid puts a
+    <canvas> in the tab order and Streamlit never names that canvas, so every
+    grid announced itself as a bare "canvas". ``name_data_grids`` copies the
+    region name onto the canvas (and onto the grid table Streamlit exposes for
+    assistive technology), so this checks three things: every dataframe call
+    passes an ``alt``, the naming script is wired into the page, and the script
+    does the copying and survives grids that mount later.
+    """
+    import re
+
+    from aqd.dashboard import GRID_LABEL_SCRIPT
+
+    source = (ROOT / "src" / "aqd" / "dashboard.py").read_text(encoding="utf-8")
+    # responsive_table is the only place that renders a grid through **options,
+    # and it must pass the name along; every other call names its own grid.
+    assert '"alt": aria_label' in source, "responsive_table stopped naming its grid"
+    calls = re.findall(r"st\.dataframe\((?:[^()]|\([^()]*\))*\)", source)
+    assert calls, "no dataframe calls found"
+    for call in calls:
+        if "**options" in call:
+            continue
+        assert "alt=" in call, f"a grid is rendered without alt: {call[:80]}"
+
+    assert "name_data_grids()" in source, "the grid naming step is never called"
+    assert 'data-testid="stDataFrameResizable"' in GRID_LABEL_SCRIPT
+    assert 'setAttribute("aria-label", name)' in GRID_LABEL_SCRIPT
+    assert "MutationObserver" in GRID_LABEL_SCRIPT, "names would not survive a re-render"
+    assert 'querySelector("canvas")' in GRID_LABEL_SCRIPT
+
+    # The page has to actually reach the script, not just define it.
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(ROOT / "src" / "aqd" / "dashboard.py"), default_timeout=60)
+    app.run()
+    assert not app.exception, app.exception
+
+
 def test_ci_workflow_runs_the_pipeline_and_the_tests() -> None:
     """A GitHub Actions workflow has to exist and do the same checks by hand."""
     workflow = ROOT / ".github" / "workflows" / "ci.yml"
