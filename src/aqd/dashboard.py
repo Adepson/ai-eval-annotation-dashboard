@@ -182,7 +182,7 @@ def main() -> None:
                 color=alt.Color("Model:N", legend=alt.Legend(orient="bottom", title=None)),
                 tooltip=["Dimension:N", "Model:N", "Mean score:Q"],
             )
-            .properties(height=300),
+            .properties(height=300, description=dimension_chart_description(summary)),
             width="stretch",
         )
 
@@ -242,9 +242,15 @@ def main() -> None:
                 for check in summary["checks"]
             ]
         )
-        st.table(
-            checks.style.set_properties(**{"white-space": "pre-wrap", "text-align": "left"})
-        )
+        # The table is the desktop presentation; the cards below are the narrow
+        # one. Wrapping it in the same keyed container the grids use lets the
+        # shared media query hide it at or below CARD_BREAKPOINT_PX, so the
+        # checks are never shown twice (QA saw the table and the cards together
+        # at every width up to 1000px).
+        with st.container(key=f"{GRID_KEY_PREFIX}structural-checks"):
+            st.table(
+                checks.style.set_properties(**{"white-space": "pre-wrap", "text-align": "left"})
+            )
         st.markdown(
             records_cards_html(
                 checks,
@@ -491,6 +497,21 @@ table.aqd-rubric col.aqd-col-question { width: 57%; }
    the breakpoint the grid is untouched, so the desktop view is unchanged.
    The 1000px below must equal CARD_BREAKPOINT_PX; tests/test_smoke.py checks it. */
 .aqd-figure { display: block; width: 100%; max-width: 100%; height: auto; }
+/* Streamlit clips a metric label with text-overflow: ellipsis inside a fixed
+   column, so at 641px "Annotated responses" and "Needs adjudication" were cut
+   to "Annotated respons…" and "Needs adjudicat…". Let the label wrap onto a
+   second line instead: the full label is always readable, no width is wasted,
+   and nothing changes above the point where the label already fitted. */
+[data-testid="stMetricLabel"] [data-testid="stMarkdownContainer"] {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+/* Streamlit paints caption text at 0.6 opacity, which measured 3.9:1 against
+   the page background: below the 4.5:1 AA floor for body text. 0.85 keeps the
+   de-emphasised look and measures above 8:1 on the light theme. */
+[data-testid="stCaptionContainer"] { opacity: 0.85; }
 .aqd-cards { display: none; list-style: none; margin: 0; padding: 0; }
 @media (max-width: 1000px) {
   [class*="st-key-aqd-grid-"] { display: none; }
@@ -524,7 +545,9 @@ table.aqd-rubric col.aqd-col-question { width: 57%; }
     font-size: 0.72rem;
     letter-spacing: 0.02em;
     text-transform: uppercase;
-    opacity: 0.6;
+    /* 0.6 measured 3.9:1 against the page background, under the 4.5:1 AA floor
+       for text this small. 0.85 measures above 8:1 and still reads as a label. */
+    opacity: 0.85;
     margin: 0;
   }
   .aqd-card-fields dd {
@@ -696,6 +719,28 @@ def _score_text(value: object) -> str:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return "no score"
     return f"{float(value):.2f}"
+
+
+def dimension_chart_description(summary: dict) -> str:
+    """Describe the interactive mean-score-by-dimension chart from its numbers.
+
+    vega-embed labels every chart "Vega visualization", which tells a screen
+    reader nothing. A Vega-Lite description replaces that aria-label with a
+    sentence built from the same numbers the bars are drawn from, so the chart
+    is announced the way the static report figures already are.
+    """
+    models = summary["ranking"] or list(summary["models"])
+    parts = []
+    for dim in DIMENSIONS:
+        scores = ", ".join(
+            f"{model} {_score_text(summary['models'][model][f'mean_{dim.name}'])}"
+            for model in models
+        )
+        parts.append(f"{dim.label}: {scores}")
+    return (
+        "Grouped horizontal bar chart of the mean score per rubric dimension for each "
+        "model, bars on a 0 to 5 scale. " + "; ".join(parts) + "."
+    )
 
 
 def scores_by_model_alt(summary: dict) -> str:
