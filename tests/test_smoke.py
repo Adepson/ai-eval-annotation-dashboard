@@ -296,6 +296,35 @@ def test_comparison_uses_the_data_for_arm_names() -> None:
         comparison_frame({"rows": rows[:1]})
 
 
+def test_comparison_has_one_row_per_item() -> None:
+    """The comparison table must not invent rows for item and task combinations.
+
+    pivot_table(dropna=False) builds the full cross product of the index levels,
+    so twenty items across five task types came out as a hundred rows, eighty of
+    them blank and labelled not comparable. One row per item is the contract.
+    """
+    from aqd.dashboard import comparison_frame
+
+    task_types = ["qa", "summary", "extraction", "reasoning", "safety"]
+    rows = []
+    for number, task in enumerate(task_types):
+        for arm in ("x", "y"):
+            rows.append(
+                {
+                    "item_id": f"i{number}",
+                    "task_type": task,
+                    "response_id": arm,
+                    "model": "Alpha" if arm == "x" else "Beta",
+                    "composite": 4.0,
+                }
+            )
+    table, labels, not_comparable = comparison_frame({"rows": rows})
+    assert labels == ["Alpha", "Beta"]
+    assert len(table) == 5, f"{len(table)} rows for 5 items"
+    assert list(table["Item"]) == ["i0", "i1", "i2", "i3", "i4"]
+    assert not_comparable == 0
+
+
 def test_tie_threshold_is_defined_once() -> None:
     """The dashboard must reuse the report's tolerance instead of its own copy."""
     from aqd.dashboard import TIE_TOLERANCE as dashboard_tolerance

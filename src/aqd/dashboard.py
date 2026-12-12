@@ -775,13 +775,18 @@ def comparison_frame(summary: dict) -> tuple[pd.DataFrame, list[str], int]:
             raise ValueError(f"response id {response_id!r} maps to {len(models)} models")
         labels.append(models[0])
 
+    # One row per item. dropna=False on pivot_table would build the full cross
+    # product of item_id and task_type (20 items x 5 task types = 100 rows), so
+    # the scored values are joined back onto the item list instead: an item that
+    # neither arm scored still gets a row, and no item is invented.
     table = rows.pivot_table(
         index=["item_id", "task_type"],
         columns="response_id",
         values="composite",
-        dropna=False,
     )
-    table = table.reindex(columns=response_ids).reset_index()
+    table = table.reindex(columns=response_ids)
+    items = rows[["item_id", "task_type"]].drop_duplicates()
+    table = items.set_index(["item_id", "task_type"]).join(table).reset_index()
     table.columns = ["Item", "Task type", *labels]
     left, right = labels
     table["Difference"] = (table[left] - table[right]).round(2)
