@@ -131,8 +131,8 @@ def test_scored_responses_cards_keep_every_field() -> None:
     app.run()
     assert not app.exception, app.exception
     rendered = "\n".join(block.value for block in app.markdown)
-    assert "aqd-scored-cards" in rendered, "scored responses have no card view"
-    assert rendered.count('<article class="aqd-scored-card">') == len(data["rows"])
+    assert 'class="aqd-cards"' in rendered, "scored responses have no card view"
+    assert rendered.count('<li class="aqd-card">') >= len(data["rows"])
     for row in data["rows"]:
         assert f"{row['item_id']} / {row['response_id']}" in rendered
         assert row["model"] in rendered
@@ -150,7 +150,7 @@ def test_scored_responses_cards_keep_every_field() -> None:
     ):
         assert f"<dt>{label}</dt>" in rendered, f"card field missing: {label}"
     source = (ROOT / "src" / "aqd" / "dashboard.py").read_text(encoding="utf-8")
-    assert ".st-key-aqd-scored-grid { display: none; }" in source
+    assert '[class*="st-key-aqd-grid-"] { display: none; }' in source
     assert "st.download_button" in source
 
     # the task filter still decides which rows are rendered
@@ -159,13 +159,177 @@ def test_scored_responses_cards_keep_every_field() -> None:
     app.multiselect[0].set_value([task]).run()
     assert not app.exception, app.exception
     filtered = "\n".join(block.value for block in app.markdown)
-    assert filtered.count('<article class="aqd-scored-card">') == expected
+    assert filtered.count('<li class="aqd-card">') >= expected
     for row in data["rows"]:
         title = f"{row['item_id']} / {row['response_id']}"
         if row["task_type"] == task:
             assert title in filtered
         else:
             assert title not in filtered
+
+
+def test_every_table_has_a_card_view_with_list_semantics() -> None:
+    """Every grid on the page has a labelled card list for narrow viewports.
+
+    The Model comparison and Annotation quality tables are canvas grids too, so
+    a phone had to swipe them sideways exactly like the Data grid. Each one now
+    ships the same rows as cards, and each card list is a real <ul role="list">
+    so assistive technology announces a list and its items, not loose divs.
+    """
+    summary()
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(ROOT / "src" / "aqd" / "dashboard.py"), default_timeout=60)
+    app.run()
+    assert not app.exception, app.exception
+    rendered = "\n".join(block.value for block in app.markdown)
+    for label in (
+        "Model comparison",
+        "Per response comparison",
+        "Structural checks",
+        "Coverage per annotator",
+        "Agreement by dimension",
+        "Scored responses",
+    ):
+        assert f'<ul class="aqd-cards" role="list" aria-label="{label}"' in rendered, label
+    assert rendered.count('class="aqd-cards"') == rendered.count('role="list"')
+
+
+def test_charts_carry_a_description() -> None:
+    """The three report figures must expose real alt text, not an empty image.
+
+    st.image renders an <img> with no alt attribute, so the figures were silent
+    to a screen reader. They are inlined with alt text built from the numbers
+    each chart plots, which is what this checks: three descriptions, each long
+    enough to be a description and each carrying the figures it is describing.
+    """
+    import re
+
+    summary()
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(ROOT / "src" / "aqd" / "dashboard.py"), default_timeout=60)
+    app.run()
+    assert not app.exception, app.exception
+    rendered = "\n".join(block.value for block in app.markdown)
+    alts = re.findall(r'<img class="aqd-figure"[^>]*alt="([^"]+)"', rendered)
+    assert len(alts) == 3, f"expected 3 described figures, found {len(alts)}"
+    for alt in alts:
+        assert len(alt) > 80, alt
+        assert any(char.isdigit() for char in alt), alt
+    source = (ROOT / "src" / "aqd" / "dashboard.py").read_text(encoding="utf-8")
+    assert "st.image(" not in source, "a figure is still rendered without alt text"
+
+
+def test_breakpoint_comes_from_one_constant() -> None:
+    """The CSS breakpoint and CARD_BREAKPOINT_PX must not drift apart."""
+    from aqd.dashboard import CARD_BREAKPOINT_PX, GRID_KEY_PREFIX
+
+    source = (ROOT / "src" / "aqd" / "dashboard.py").read_text(encoding="utf-8")
+    assert CARD_BREAKPOINT_PX >= 1000, "tablet widths up to 1000px must get cards"
+    assert f"@media (max-width: {CARD_BREAKPOINT_PX}px)" in source
+    assert GRID_KEY_PREFIX in source
+
+
+def test_report_adjudication_count_is_interpolated() -> None:
+    """The report must state the real adjudication count, not a fixed word.
+
+    The sentence used to say "Six adjudication cases" whatever the data held;
+    the demo data has five. This compares the sentence with the count in the
+    same pipeline run, so a change in the data cannot leave the prose stale.
+    """
+    data = summary()
+    report = (ROOT / "reports" / "quality_report.md").read_text(encoding="utf-8")
+    count = data["adjudication"]["count"]
+    assert isinstance(count, int)
+    sentence = next(
+        line for line in report.splitlines() if "adjudication case" in line
+    )
+    expected = f"{count} adjudication {'case' if count == 1 else 'cases'}"
+    assert expected in sentence, sentence
+    lowered = report.lower()
+    assert "six adjudication" not in lowered, "the count is hardcoded again"
+
+
+def test_head_to_head_never_calls_a_missing_score_a_tie() -> None:
+    """Wins, ties and skipped items must account for every item exactly once."""
+    data = summary()
+    head = data["head_to_head"]
+    assert len(head["models"]) == 2
+    assert (
+        head["model_a_wins"] + head["model_b_wins"] + head["ties"] == head["items_compared"]
+    )
+    assert head["items_compared"] + head["items_not_compared"] == data["dataset"]["items"]
+    report = (ROOT / "reports" / "quality_report.md").read_text(encoding="utf-8")
+    if head["items_not_compared"]:
+        assert "not a tie" in report
+
+
+def test_comparison_uses_the_data_for_arm_names() -> None:
+    """The comparison must not assume the arms are called a/b or Model A/B.
+
+    Two renamed arms and two renamed response ids are compared here: the frame
+    has to come back with those names, mark the row with a missing score as not
+    comparable instead of a tie, and refuse a dataset that is not two arms.
+    """
+    import pytest
+
+    from aqd.dashboard import NOT_COMPARABLE, comparison_frame
+
+    rows = [
+        {"item_id": "i1", "task_type": "t", "response_id": "x", "model": "Alpha", "composite": 4.0},
+        {"item_id": "i1", "task_type": "t", "response_id": "y", "model": "Beta", "composite": 4.0},
+        {"item_id": "i2", "task_type": "t", "response_id": "x", "model": "Alpha", "composite": 5.0},
+        {"item_id": "i2", "task_type": "t", "response_id": "y", "model": "Beta", "composite": None},
+        {"item_id": "i3", "task_type": "t", "response_id": "x", "model": "Alpha", "composite": 2.0},
+        {"item_id": "i3", "task_type": "t", "response_id": "y", "model": "Beta", "composite": 4.0},
+    ]
+    table, labels, not_comparable = comparison_frame({"rows": rows})
+    assert labels == ["Alpha", "Beta"]
+    assert list(table["Item"]) == ["i1", "i2", "i3"]
+    better = dict(zip(table["Item"], table["Better"]))
+    assert better["i1"] == "Tie"
+    assert better["i2"] == NOT_COMPARABLE
+    assert better["i3"] == "Beta"
+    assert not_comparable == 1
+    with pytest.raises(ValueError):
+        comparison_frame({"rows": rows[:1]})
+
+
+def test_tie_threshold_is_defined_once() -> None:
+    """The dashboard must reuse the report's tolerance instead of its own copy."""
+    from aqd.dashboard import TIE_TOLERANCE as dashboard_tolerance
+    from aqd.evaluate import TIE_TOLERANCE
+
+    assert dashboard_tolerance is TIE_TOLERANCE
+    source = (ROOT / "src" / "aqd" / "dashboard.py").read_text(encoding="utf-8")
+    assert "TIE_TOLERANCE =" not in source, "the dashboard defines its own tolerance"
+    assert "> 0.05" not in source and "< -0.05" not in source
+
+
+def test_annotation_note_describes_the_real_validation() -> None:
+    """The Annotation quality note must not misdescribe what is dropped."""
+    summary()
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_file(str(ROOT / "src" / "aqd" / "dashboard.py"), default_timeout=60)
+    app.run()
+    assert not app.exception, app.exception
+    note = " ".join(block.value for block in app.info)
+    assert "03 is accepted as 3" in note, note
+    assert "Zero-padded or out-of-range scores are excluded" not in note
+    assert "Unscored" in note
+
+
+def test_ci_workflow_runs_the_pipeline_and_the_tests() -> None:
+    """A GitHub Actions workflow has to exist and do the same checks by hand."""
+    workflow = ROOT / ".github" / "workflows" / "ci.yml"
+    assert workflow.exists(), "no CI workflow"
+    text = workflow.read_text(encoding="utf-8")
+    assert "python scripts/run_pipeline.py" in text
+    assert "pytest" in text
+    assert "requirements.txt" in text
+    assert "reports/summary.json" in text
 
 
 if __name__ == "__main__":

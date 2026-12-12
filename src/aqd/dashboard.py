@@ -9,10 +9,12 @@ never disagree with the report.
 
 from __future__ import annotations
 
+import base64
 import json
 import sys
 from html import escape
 from pathlib import Path
+from typing import Sequence
 
 import altair as alt
 import pandas as pd
@@ -22,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+from aqd.evaluate import TIE_TOLERANCE  # noqa: E402
 from aqd.rubric import DIMENSIONS, PASS_THRESHOLD  # noqa: E402
 
 SUMMARY_PATH = ROOT / "reports" / "summary.json"
@@ -29,7 +32,13 @@ ITEMS_PATH = ROOT / "data" / "demo_items.jsonl"
 FIGURES = ROOT / "reports" / "figures"
 
 DIMENSION_LABELS = {dim.name: dim.label for dim in DIMENSIONS}
-MODEL_COLOURS = {"Model A": "#2f6f8f", "Model B": "#d08b3e"}
+
+# Tables become cards at or below this width. It is one number so the stylesheet,
+# the tests and the layout check cannot drift apart: the Data grid needs about
+# 950px for its eleven columns, and it overflowed from 641px up to 1000px.
+CARD_BREAKPOINT_PX = 1000
+GRID_KEY_PREFIX = "aqd-grid-"
+NOT_COMPARABLE = "Not comparable"
 
 
 @st.cache_data
@@ -93,9 +102,7 @@ def main() -> None:
     with tabs[0]:
         st.subheader("What the rubric says")
 
-        figure = FIGURES / "scores_by_model.png"
-        if figure.exists():
-            st.image(str(figure), width="stretch")
+        figure_block(FIGURES / "scores_by_model.png", scores_by_model_alt(summary))
 
         # The comparison table used to sit in a narrow column beside the chart.
         # Four columns did not fit there: at an 820px viewport the container was
@@ -114,10 +121,11 @@ def main() -> None:
                 for model in models
             ]
         )
-        st.dataframe(
+        responsive_table(
             table,
-            hide_index=True,
-            width="stretch",
+            key="models",
+            aria_label="Model comparison",
+            title_columns=("Model",),
             column_config={
                 "Model": st.column_config.TextColumn("Model", width="small"),
                 "Composite": st.column_config.NumberColumn(
@@ -135,9 +143,7 @@ def main() -> None:
         st.markdown("**Rubric weights**")
         st.markdown(rubric_weights_html(), unsafe_allow_html=True)
 
-        figure = FIGURES / "composite_distribution.png"
-        if figure.exists():
-            st.image(str(figure), width="stretch")
+        figure_block(FIGURES / "composite_distribution.png", composite_distribution_alt(summary))
 
     with tabs[1]:
         st.subheader("Head to head")
@@ -199,19 +205,29 @@ def main() -> None:
         )
 
         st.markdown("**Per response**")
-        comparison = rows.pivot_table(
-            index=["item_id", "task_type"], columns="response_id", values="composite"
-        ).reset_index()
-        comparison.columns = ["Item", "Task type", "Model A", "Model B"]
-        comparison["Difference"] = (comparison["Model A"] - comparison["Model B"]).round(2)
-        comparison["Better"] = comparison["Difference"].apply(
-            lambda value: "Model A"
-            if value > 0.05
-            else ("Model B" if value < -0.05 else "Tie")
-        )
-        st.dataframe(
-            comparison.round(2), hide_index=True, width="stretch", height=420
-        )
+        try:
+            comparison, arm_labels, not_comparable = comparison_frame(summary)
+        except ValueError as error:
+            st.warning(f"The per-response comparison needs exactly two response arms. {error}")
+        else:
+            responsive_table(
+                comparison.round(2),
+                key="per-response",
+                aria_label="Per response comparison",
+                title_columns=("Item",),
+                height=420,
+            )
+            note = (
+                f"Difference is {arm_labels[0]} minus {arm_labels[1]}. A gap of "
+                f"{TIE_TOLERANCE} or less counts as a tie, the same tolerance the report uses."
+            )
+            if not_comparable:
+                note += (
+                    f" {not_comparable} row(s) read {NOT_COMPARABLE} because one arm has no valid "
+                    "composite score there; a missing score is not a tie, and those rows are left "
+                    "out of the head-to-head counts above."
+                )
+            st.caption(note)
 
     with tabs[2]:
         st.subheader("Structural checks")
@@ -229,6 +245,16 @@ def main() -> None:
         st.table(
             checks.style.set_properties(**{"white-space": "pre-wrap", "text-align": "left"})
         )
+        st.markdown(
+            records_cards_html(
+                checks,
+                aria_label="Structural checks",
+                title_columns=("Check",),
+                subtitle_column="Status",
+                wide_columns=("Detail",),
+            ),
+            unsafe_allow_html=True,
+        )
 
         st.subheader("Coverage per annotator")
         coverage = pd.DataFrame(
@@ -242,12 +268,15 @@ def main() -> None:
                 for annotator_id, stats in summary["per_annotator"].items()
             ]
         )
-        st.dataframe(coverage, hide_index=True, width="stretch")
+        responsive_table(
+            coverage,
+            key="coverage",
+            aria_label="Coverage per annotator",
+            title_columns=("Annotator",),
+        )
 
         st.subheader("Agreement")
-        figure = FIGURES / "agreement_by_dimension.png"
-        if figure.exists():
-            st.image(str(figure), width="stretch")
+        figure_block(FIGURES / "agreement_by_dimension.png", agreement_alt(summary))
         agreement_table = pd.DataFrame(
             [
                 {
@@ -261,12 +290,24 @@ def main() -> None:
                 for dim, stats in agreement["per_dimension"].items()
             ]
         )
-        st.dataframe(agreement_table, hide_index=True, width="stretch")
+        responsive_table(
+            agreement_table,
+            key="agreement",
+            aria_label="Agreement by dimension",
+            title_columns=("Dimension",),
+        )
 
         st.info(
-            "Zero-padded or out-of-range scores are excluded field by field, duplicates are "
-            "collapsed to the first submission, and rows pointing at unknown items are dropped "
-            "before anything is scored. Every one of those decisions is listed above."
+            "Scores are validated one field at a time. A value is kept when it reads as a whole "
+            "number from 1 to 5, so a zero-padded entry such as 03 is accepted as 3. A blank, "
+            "non-numeric, fractional or out-of-range value is dropped from that dimension only: "
+            "the other dimensions on the row still count, and the dimension average uses whatever "
+            "valid scores are left. A response whose three dimensions do not all keep at least one "
+            "valid score is left Unscored with no composite, never counted as a zero. Duplicate "
+            "submissions are collapsed to the first one (a conflicting duplicate keeps its first "
+            "copy and is flagged for review), and rows pointing at unknown items are dropped "
+            "before anything is scored. Every one of those decisions is counted in the checks "
+            "above."
         )
 
     with tabs[3]:
@@ -295,9 +336,14 @@ def main() -> None:
                 st.write(response["text"])
 
             st.markdown("**Annotator scores**")
-            score_table = pd.DataFrame(entry["scores"]).T
-            score_table = score_table.rename(columns=DIMENSION_LABELS)
-            st.dataframe(score_table, width="stretch")
+            score_table = pd.DataFrame(entry["scores"]).T.rename(columns=DIMENSION_LABELS)
+            score_table.index.name = "Annotator"
+            responsive_table(
+                score_table.reset_index(),
+                key="annotator-scores",
+                aria_label="Annotator scores",
+                title_columns=("Annotator",),
+            )
             st.caption(
                 "Conflicting dimensions: "
                 + ", ".join(DIMENSION_LABELS[name] for name in entry["dimensions_in_conflict"])
@@ -342,9 +388,13 @@ def main() -> None:
             "Filter by task type", sorted(display["Task"].unique()), default=sorted(display["Task"].unique())
         )
         filtered = display[display["Task"].isin(task_filter)]
-        with st.container(key="aqd-scored-grid"):
-            st.dataframe(filtered, hide_index=True, width="stretch", height=520)
-        st.markdown(scored_responses_cards_html(filtered), unsafe_allow_html=True)
+        responsive_table(
+            filtered,
+            key="scored",
+            aria_label="Scored responses",
+            title_columns=("Item", "Response"),
+            height=520,
+        )
         st.caption(
             "Annotators (complete) counts annotators who scored all three dimensions on that "
             "response. The dimension averages use every valid score, so a response can have a "
@@ -431,26 +481,29 @@ table.aqd-rubric col.aqd-col-question { width: 57%; }
   table.aqd-rubric td.aqd-weight::before { content: "weight "; }
   table.aqd-rubric td.aqd-question { font-size: 0.85rem; }
 }
-/* The scored-responses grid on the Data tab is a canvas dataframe: it cannot
-   wrap a cell, so on a phone its eleven columns sit outside the viewport and
-   the grid needs a sideways swipe. Above 640px the grid is untouched. Under
-   640px it is hidden and the same rows are rendered as labelled cards, so
-   every field of every row is readable without any horizontal scrolling.
-   No data is dropped: the cards are built from the same filtered frame the
-   dataframe and the CSV download use. */
-.aqd-scored-cards { display: none; }
-@media (max-width: 640px) {
-  .st-key-aqd-scored-grid { display: none; }
-  .aqd-scored-cards { display: block; }
-  .aqd-scored-card {
+/* Every responsive table here is a canvas dataframe (or an st.table) above the
+   breakpoint and a list of labelled cards at or below it. A canvas grid cannot
+   wrap a cell, so on a tablet or a phone its columns sit outside the viewport
+   and the grid needs a sideways swipe: the Data grid needed one from 641px up
+   to 1000px, and the Model comparison and Annotation quality tables did at
+   every phone width. Both views are built from the same frame, so no row or
+   field is dropped, and the filters and the CSV download keep working. Above
+   the breakpoint the grid is untouched, so the desktop view is unchanged.
+   The 1000px below must equal CARD_BREAKPOINT_PX; tests/test_smoke.py checks it. */
+.aqd-figure { display: block; width: 100%; max-width: 100%; height: auto; }
+.aqd-cards { display: none; list-style: none; margin: 0; padding: 0; }
+@media (max-width: 1000px) {
+  [class*="st-key-aqd-grid-"] { display: none; }
+  .aqd-cards { display: block; }
+  .aqd-card {
     box-sizing: border-box;
     border: 1px solid rgba(49, 51, 63, 0.2);
     border-radius: 0.5rem;
     padding: 0.6rem 0.75rem;
     margin: 0 0 0.6rem;
   }
-  .aqd-scored-card:last-child { margin-bottom: 0; }
-  .aqd-scored-head {
+  .aqd-card:last-child { margin-bottom: 0; }
+  .aqd-card-head {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -458,28 +511,28 @@ table.aqd-rubric col.aqd-col-question { width: 57%; }
     gap: 0.35rem;
     margin-bottom: 0.45rem;
   }
-  .aqd-scored-title { font-weight: 600; }
-  .aqd-scored-model { font-size: 0.8rem; opacity: 0.75; }
-  .aqd-scored-fields {
+  .aqd-card-title { font-weight: 600; overflow-wrap: anywhere; }
+  .aqd-card-sub { font-size: 0.8rem; opacity: 0.75; }
+  .aqd-card-fields {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 0.3rem 0.6rem;
     margin: 0;
   }
-  .aqd-scored-fields > div { min-width: 0; }
-  .aqd-scored-fields dt {
+  .aqd-card-fields > div { min-width: 0; }
+  .aqd-card-fields dt {
     font-size: 0.72rem;
     letter-spacing: 0.02em;
     text-transform: uppercase;
     opacity: 0.6;
     margin: 0;
   }
-  .aqd-scored-fields dd {
+  .aqd-card-fields dd {
     margin: 0;
     font-size: 0.9rem;
     overflow-wrap: break-word;
   }
-  .aqd-scored-fields > div.aqd-wide { grid-column: 1 / -1; }
+  .aqd-card-fields > div.aqd-wide { grid-column: 1 / -1; }
 }
 </style>
 """
@@ -521,21 +574,10 @@ def rubric_weights_html() -> str:
     )
 
 
-SCORED_CARD_FIELDS = (
-    ("Task", "Task"),
-    ("Model", "Model"),
-    ("Accuracy", "Accuracy"),
-    ("Relevance", "Relevance"),
-    ("Instruction following", "Instruction following"),
-    ("Composite", "Composite"),
-    ("Grade", "Grade"),
-    ("Annotators (complete)", "Annotators (complete)"),
-    ("Provisional", "Provisional"),
-)
-
-
-def scored_value_text(value: object) -> str:
+def card_value_text(value: object) -> str:
     """One cell as text, close to how the dataframe showed it."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return ""
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, float):
@@ -543,36 +585,216 @@ def scored_value_text(value: object) -> str:
     return str(value)
 
 
-def scored_responses_cards_html(display: pd.DataFrame) -> str:
-    """The scored-responses rows as labelled cards, shown only under 640px.
+def records_cards_html(
+    frame: pd.DataFrame,
+    *,
+    aria_label: str,
+    title_columns: Sequence[str] = (),
+    subtitle_column: str | None = None,
+    wide_columns: Sequence[str] = (),
+) -> str:
+    """The same rows as a list of labelled cards, for narrow viewports.
 
-    The grid itself stays for wide screens, where all eleven columns fit. A
-    canvas dataframe cannot wrap a cell, so on a phone the rightmost columns
-    sat outside the viewport; these cards carry every field of every row from
-    the same filtered frame the grid and the CSV download use, so nothing is
-    hidden and the filter and download keep working unchanged.
+    Every column of every row appears here. The title columns and the subtitle
+    move into the card heading, wide columns span the full width, and the list
+    is a real <ul> of <li> cards so assistive technology announces the row count
+    and each card as one item. CSS hides it above CARD_BREAKPOINT_PX, where the
+    grid is shown instead.
     """
+    fields = [
+        column
+        for column in frame.columns
+        if column not in title_columns and column != subtitle_column
+    ]
     cards = []
-    for record in display.to_dict("records"):
-        fields = "".join(
-            f"<div><dt>{escape(label)}</dt><dd>{escape(scored_value_text(record[column]))}</dd></div>"
-            for column, label in SCORED_CARD_FIELDS
-        )
-        title = f"{record['Item']} / {record['Response']}"
+    for record in frame.to_dict("records"):
+        title = " / ".join(card_value_text(record[column]) for column in title_columns)
+        subtitle = card_value_text(record[subtitle_column]) if subtitle_column else ""
+        head = ""
+        if title or subtitle:
+            head = (
+                '<div class="aqd-card-head">'
+                f'<span class="aqd-card-title">{escape(title)}</span>'
+                f'<span class="aqd-card-sub">{escape(subtitle)}</span>'
+                "</div>"
+            )
+        cells = []
+        for column in fields:
+            tag = f'<div class="{"aqd-wide" if column in wide_columns else ""}">'
+            cells.append(
+                f"{tag}<dt>{escape(str(column))}</dt>"
+                f"<dd>{escape(card_value_text(record[column]))}</dd></div>"
+            )
         cards.append(
-            '<article class="aqd-scored-card">'
-            '<div class="aqd-scored-head">'
-            f'<span class="aqd-scored-title">{escape(str(title))}</span>'
-            f'<span class="aqd-scored-model">{escape(str(record["Model"]))}</span>'
-            "</div>"
-            f'<dl class="aqd-scored-fields">{fields}</dl>'
-            "</article>"
+            f'<li class="aqd-card">{head}<dl class="aqd-card-fields">{"".join(cells)}</dl></li>'
         )
     return (
-        '<div class="aqd-scored-cards" role="list" aria-label="Scored responses as cards">'
+        f'<ul class="aqd-cards" role="list" aria-label="{escape(aria_label, quote=True)}">'
         + "".join(cards)
-        + "</div>"
+        + "</ul>"
     )
+
+
+def responsive_table(
+    frame: pd.DataFrame,
+    *,
+    key: str,
+    aria_label: str,
+    title_columns: Sequence[str] = (),
+    subtitle_column: str | None = None,
+    wide_columns: Sequence[str] = (),
+    height: int | None = None,
+    column_config: dict | None = None,
+) -> None:
+    """One table in two presentations.
+
+    Above CARD_BREAKPOINT_PX it is the dataframe grid, unchanged. At or below it
+    the grid is hidden by CSS and the same frame is rendered as cards, so a
+    phone or a tablet never has to swipe a grid sideways and no value is lost.
+    """
+    with st.container(key=f"{GRID_KEY_PREFIX}{key}"):
+        options: dict = {"hide_index": True, "width": "stretch"}
+        if height is not None:
+            options["height"] = height
+        if column_config is not None:
+            options["column_config"] = column_config
+        st.dataframe(frame, **options)
+    st.markdown(
+        records_cards_html(
+            frame,
+            aria_label=aria_label,
+            title_columns=title_columns,
+            subtitle_column=subtitle_column,
+            wide_columns=wide_columns,
+        ),
+        unsafe_allow_html=True,
+    )
+
+
+def figure_html(path: Path, alt: str) -> str:
+    """A report figure as an <img> that carries a description of what it shows.
+
+    st.image renders an <img> with no alt attribute, which left the three report
+    figures with nothing for a screen reader to announce. The PNG is inlined
+    here instead so every figure gets real alt text, built from the same numbers
+    the chart is drawn from.
+    """
+    data = base64.b64encode(path.read_bytes()).decode("ascii")
+    return (
+        f'<img class="aqd-figure" src="data:image/png;base64,{data}" '
+        f'alt="{escape(alt, quote=True)}" />'
+    )
+
+
+def figure_block(path: Path, alt: str) -> None:
+    """Draw a report figure if the pipeline has produced it."""
+    if path.exists():
+        st.markdown(figure_html(path, alt), unsafe_allow_html=True)
+
+
+def _score_text(value: object) -> str:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return "no score"
+    return f"{float(value):.2f}"
+
+
+def scores_by_model_alt(summary: dict) -> str:
+    """Describe the scores-by-model chart from the numbers it plots."""
+    models = summary["ranking"] or list(summary["models"])
+    parts = []
+    for dim in DIMENSIONS:
+        scores = ", ".join(
+            f"{model} {_score_text(summary['models'][model][f'mean_{dim.name}'])}" for model in models
+        )
+        parts.append(f"{dim.label}: {scores}")
+    return (
+        "Grouped bar chart of the mean rubric score for each model on each dimension, "
+        "every bar on a 1 to 5 scale. " + "; ".join(parts) + "."
+    )
+
+
+def composite_distribution_alt(summary: dict) -> str:
+    """Describe the composite distribution chart from the numbers it plots."""
+    threshold = summary.get("pass_threshold", PASS_THRESHOLD)
+    parts = []
+    for model in summary["ranking"] or list(summary["models"]):
+        scores = [
+            row["composite"]
+            for row in summary["rows"]
+            if row["model"] == model and row["composite"] is not None
+        ]
+        if not scores:
+            parts.append(f"{model}: no scored responses")
+            continue
+        at_or_above = sum(1 for value in scores if value >= threshold)
+        parts.append(
+            f"{model}: {len(scores)} scored responses, mean {sum(scores) / len(scores):.2f}, "
+            f"lowest {min(scores):.2f}, highest {max(scores):.2f}, {at_or_above} at or above "
+            f"the {threshold} pass threshold"
+        )
+    return (
+        "Scatter plot of every response's weighted composite score on a 1 to 5 scale, one row "
+        f"per model, with a dashed vertical line at the {threshold} pass threshold. "
+        + "; ".join(parts)
+        + "."
+    )
+
+
+def agreement_alt(summary: dict) -> str:
+    """Describe the agreement chart from the numbers it plots."""
+    parts = [
+        f"{DIMENSION_LABELS[name]}: kappa {stats['kappa_quadratic']:.2f}, "
+        f"{stats['within_one']:.0%} of pairs within one point, {stats['pairs']} pairs"
+        for name, stats in summary["agreement"]["per_dimension"].items()
+    ]
+    return (
+        "Horizontal bar chart of quadratic weighted kappa per dimension, where 1 is perfect "
+        "agreement and 0 is chance. " + "; ".join(parts) + "."
+    )
+
+
+def comparison_frame(summary: dict) -> tuple[pd.DataFrame, list[str], int]:
+    """Per-response comparison of the two arms, with no fixed arm names.
+
+    The arms come from the data: the response ids in sorted order, each labelled
+    with the model that produced it, so nothing here depends on them being "a"
+    and "b" or on the models being called "Model A" and "Model B". A row where an
+    arm has no valid composite is kept and marked NOT_COMPARABLE instead of being
+    reported as a tie, and the count of those rows is returned with the frame.
+    """
+    rows = pd.DataFrame(summary["rows"])
+    response_ids = sorted(rows["response_id"].unique())
+    if len(response_ids) != 2:
+        raise ValueError(
+            f"found {len(response_ids)} response ids: {', '.join(response_ids) or 'none'}"
+        )
+    labels = []
+    for response_id in response_ids:
+        models = sorted(rows.loc[rows["response_id"] == response_id, "model"].unique())
+        if len(models) != 1:
+            raise ValueError(f"response id {response_id!r} maps to {len(models)} models")
+        labels.append(models[0])
+
+    table = rows.pivot_table(
+        index=["item_id", "task_type"],
+        columns="response_id",
+        values="composite",
+        dropna=False,
+    )
+    table = table.reindex(columns=response_ids).reset_index()
+    table.columns = ["Item", "Task type", *labels]
+    left, right = labels
+    table["Difference"] = (table[left] - table[right]).round(2)
+    better = []
+    for left_score, right_score in zip(table[left], table[right]):
+        if pd.isna(left_score) or pd.isna(right_score):
+            better.append(NOT_COMPARABLE)
+        elif abs(left_score - right_score) <= TIE_TOLERANCE:
+            better.append("Tie")
+        else:
+            better.append(left if left_score > right_score else right)
+    table["Better"] = better
+    return table, labels, sum(1 for value in better if value == NOT_COMPARABLE)
 
 
 def adjudication_note(entry: dict, item: dict) -> str:

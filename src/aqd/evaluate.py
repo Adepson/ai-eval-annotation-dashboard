@@ -121,26 +121,59 @@ def _distribution(rows: Sequence[dict]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
+def _arm_labels(rows: Sequence[dict], response_ids: Sequence[str]) -> dict[str, str]:
+    """Map each response id to the model that wrote it, without assuming names."""
+    labels = {}
+    for response_id in response_ids:
+        models = sorted({row["model"] for row in rows if row["response_id"] == response_id})
+        if len(models) != 1:
+            raise ValueError(
+                f"response id {response_id!r} maps to {len(models)} models "
+                f"({', '.join(models) or 'none'}); each arm needs exactly one model"
+            )
+        labels[response_id] = models[0]
+    return labels
+
+
 def head_to_head(rows: Sequence[dict]) -> dict:
-    """Per item, which model scored higher under the rubric."""
+    """Per item, which arm scored higher under the rubric.
+
+    The two arms are the two response ids present in the data, in sorted order,
+    so nothing here depends on them being called "a" and "b". A row where one
+    arm has no valid composite cannot be compared: it is counted in
+    ``items_not_compared`` instead of being recorded as a tie, because a missing
+    score is not evidence that the two responses scored the same.
+    """
+    response_ids = sorted({row["response_id"] for row in rows})
+    if len(response_ids) != 2:
+        raise ValueError(
+            "head_to_head compares exactly two response ids; found "
+            f"{len(response_ids)}: {', '.join(response_ids) or 'none'}"
+        )
+    labels = _arm_labels(rows, response_ids)
+    left_id, right_id = response_ids
+
     by_item: dict[str, dict[str, dict]] = defaultdict(dict)
     for row in rows:
         if row["composite"] is not None:
             by_item[row["item_id"]][row["response_id"]] = row
 
-    wins = {"a": 0, "b": 0, "tie": 0}
+    wins = {"left": 0, "right": 0, "tie": 0}
     detail = []
-    for item_id, responses in sorted(by_item.items()):
-        if "a" not in responses or "b" not in responses:
+    not_compared = 0
+    for item_id in sorted({row["item_id"] for row in rows}):
+        responses = by_item.get(item_id, {})
+        if left_id not in responses or right_id not in responses:
+            not_compared += 1
             continue
-        left, right = responses["a"]["composite"], responses["b"]["composite"]
+        left, right = responses[left_id]["composite"], responses[right_id]["composite"]
         diff = left - right
         if abs(diff) <= TIE_TOLERANCE:
             outcome = "tie"
         elif diff > 0:
-            outcome = "a"
+            outcome = "left"
         else:
-            outcome = "b"
+            outcome = "right"
         wins[outcome] += 1
         detail.append(
             {
@@ -152,13 +185,15 @@ def head_to_head(rows: Sequence[dict]) -> dict:
             }
         )
 
-    model_a = next((r["model"] for r in rows if r["response_id"] == "a"), "Model A")
-    model_b = next((r["model"] for r in rows if r["response_id"] == "b"), "Model B")
+    # model_a/model_b_wins are kept for the report and the dashboard: they are
+    # the first and second arm in models/response_ids order, not fixed names.
     return {
-        "models": [model_a, model_b],
+        "models": [labels[left_id], labels[right_id]],
+        "response_ids": [left_id, right_id],
         "items_compared": len(detail),
-        "model_a_wins": wins["a"],
-        "model_b_wins": wins["b"],
+        "items_not_compared": not_compared,
+        "model_a_wins": wins["left"],
+        "model_b_wins": wins["right"],
         "ties": wins["tie"],
         "detail": detail,
     }

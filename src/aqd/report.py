@@ -351,6 +351,12 @@ def _markdown_report(dataset: dict, quality: dict, evaluation: dict, meta: dict)
         f"Head to head across {head['items_compared']} items: {model_a} wins "
         f"{head['model_a_wins']}, {model_b} wins {head['model_b_wins']}, ties {head['ties']}."
     )
+    if head.get("items_not_compared"):
+        lines.append("")
+        lines.append(
+            f"{head['items_not_compared']} item(s) are left out of that count because one arm has "
+            "no valid composite score; a missing score is not a tie."
+        )
     lines.append("")
     lines.append("### By task type")
     lines.append("")
@@ -402,10 +408,12 @@ def _markdown_report(dataset: dict, quality: dict, evaluation: dict, meta: dict)
         "conflicting copies alike. Every duplicate is still listed in section 2, and a conflicting "
         "duplicate keeps its first copy but is flagged there for review rather than trusted silently."
     )
+    cases = quality["adjudication"]["count"]
     lines.append(
         "- With two annotators and a single pass, kappa is a diagnostic of the rubric, not a "
-        "measurement of annotator skill. Six adjudication cases out of this sample is a prompt to "
-        "rewrite anchors, not to grade people."
+        f"measurement of annotator skill. {cases} adjudication "
+        f"{'case' if cases == 1 else 'cases'} out of this sample "
+        f"{'is' if cases == 1 else 'are'} a prompt to rewrite anchors, not to grade people."
     )
     lines.append(
         "- The sample is deliberately small. Treat every number here as a demonstration of "

@@ -1,6 +1,6 @@
 # Evaluation and annotation quality report
 
-Generated from inputs fingerprint `ec61c3eaf300` by `scripts/run_pipeline.py`. That fingerprint is a SHA-256 over `data/` and `src/`, not a clock reading, so re-running the pipeline on a fresh clone reproduces this file byte for byte and leaves the working tree clean. Set `SOURCE_DATE_EPOCH` if you want a date recorded alongside it.
+Generated from inputs fingerprint `7ba3d96cf6b0` by `scripts/run_pipeline.py`. That fingerprint is a SHA-256 over `data/` and `src/`, not a clock reading, so re-running the pipeline on a fresh clone reproduces this file byte for byte and leaves the working tree clean. Set `SOURCE_DATE_EPOCH` if you want a date recorded alongside it.
 
 All data in this repository is a small demo set built for this project: example prompts, example responses and example annotations. It is a demonstration of the workflow rather than a benchmark result.
 
@@ -136,5 +136,5 @@ Pass threshold is 3.5; anything at or above it is usable for training.
 
 - Scores are averaged across annotators only where a value exists; a missing row is not imputed and not treated as zero.
 - Duplicate rows collapse to the first submission before scoring, identical copies and conflicting copies alike. Every duplicate is still listed in section 2, and a conflicting duplicate keeps its first copy but is flagged there for review rather than trusted silently.
-- With two annotators and a single pass, kappa is a diagnostic of the rubric, not a measurement of annotator skill. Six adjudication cases out of this sample is a prompt to rewrite anchors, not to grade people.
+- With two annotators and a single pass, kappa is a diagnostic of the rubric, not a measurement of annotator skill. 5 adjudication cases out of this sample are a prompt to rewrite anchors, not to grade people.
 - The sample is deliberately small. Treat every number here as a demonstration of the workflow rather than a benchmark result.

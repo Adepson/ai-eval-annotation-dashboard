@@ -1,6 +1,6 @@
 {
   "meta": {
-    "source_fingerprint": "ec61c3eaf300",
+    "source_fingerprint": "7ba3d96cf6b0",
     "generated_at": null,
     "items": 20,
     "rubric_weights": {
@@ -405,7 +405,12 @@
       "Model A",
       "Model B"
     ],
+    "response_ids": [
+      "a",
+      "b"
+    ],
     "items_compared": 20,
+    "items_not_compared": 0,
     "model_a_wins": 18,
     "model_b_wins": 2,
     "ties": 0
